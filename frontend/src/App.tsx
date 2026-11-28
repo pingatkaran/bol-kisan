@@ -256,6 +256,7 @@ function App() {
       </header>
 
       <div className="demo-ribbon" role="status">{copy.demoBadge}</div>
+      {synthesis.playbackError && <p className="audio-warning" role="alert">{copy.playbackError}</p>}
 
       <main id="main" className="main-content">
         {step === "welcome" && (
