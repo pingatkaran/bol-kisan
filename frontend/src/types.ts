@@ -1,0 +1,74 @@
+export type Language = "en" | "hi" | "mr";
+export type SpeechLanguage = "en-IN" | "hi-IN" | "mr-IN";
+export type QuantityUnit = "quintal" | "kg";
+export type ConversationStep = "welcome" | "clarify" | "review" | "confirm" | "loading" | "result" | "error";
+
+export interface Labels {
+  en: string;
+  hi: string;
+  mr: string;
+}
+
+export interface Crop {
+  id: string;
+  labels: Labels;
+  aliases: string[];
+  markets: Record<string, MarketPrice>;
+}
+
+export interface Mandi {
+  id: string;
+  labels: Labels;
+  aliases: string[];
+}
+
+export interface MarketPrice {
+  price_per_quintal_inr: number;
+  transport_cost_per_lot_inr: number;
+}
+
+export interface DemoData {
+  dataset_status: "demo";
+  is_live: false;
+  dataset_version: string;
+  prepared_at: string;
+  price_basis: string;
+  disclaimer: string;
+  excluded_costs: string[];
+  crops: Crop[];
+  mandis: Mandi[];
+}
+
+export interface DraftRequest {
+  crop_id: string;
+  quantity: string;
+  quantity_unit: QuantityUnit;
+  quantity_unit_confirmed: boolean;
+  mandi_a_id: string;
+  mandi_b_id: string;
+  transcript: string;
+}
+
+export interface MandiResult {
+  mandi_id: string;
+  mandi_name: string;
+  price_per_quintal_inr: number;
+  gross_proceeds_inr: number;
+  transport_cost_per_lot_inr: number;
+  estimated_net_proceeds_inr: number;
+}
+
+export interface CompareResponse {
+  data_status: "demo";
+  is_live: false;
+  dataset_version: string;
+  prepared_at: string;
+  crop: { id: string; labels: Labels };
+  quantity: { entered_value: string; entered_unit: QuantityUnit; quintals: string };
+  results: MandiResult[];
+  recommended_mandi_id: string | null;
+  net_difference_inr: number;
+  outcome: "recommendation" | "tie";
+  disclaimer: string;
+  excluded_costs: string[];
+}

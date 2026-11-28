@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: bol-kisan-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: ""
+      - key: CARTESIA_API_KEY
+        sync: false
+      - key: CARTESIA_MODEL_ID
+        value: sonic-3.6
+      - key: CARTESIA_VOICE_ID
+        sync: false
+      - key: CARTESIA_API_VERSION
+        value: 2026-08-14
+      - key: REQUEST_TIMEOUT_SECONDS
+        value: 15
+
+  - type: web
+    name: bol-kisan-web
+    runtime: docker
+    rootDir: frontend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: BACKEND_URL
+        fromService:
+          type: web
+          name: bol-kisan-api
+          property: hostport

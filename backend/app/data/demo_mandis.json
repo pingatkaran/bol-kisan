@@ -1,0 +1,51 @@
+{
+  "dataset_status": "demo",
+  "is_live": false,
+  "dataset_version": "demo-v1.0.0",
+  "prepared_at": "2026-11-28",
+  "price_basis": "illustrative modal price per quintal",
+  "disclaimer": "Illustrative demo data only. These are not live market prices. Check current prices and transport charges before deciding.",
+  "excluded_costs": [
+    "market fees and commission",
+    "loading and unloading",
+    "quality deductions",
+    "wastage and storage"
+  ],
+  "crops": [
+    {
+      "id": "onion",
+      "labels": {"en": "Onion", "hi": "प्याज़", "mr": "कांदा"},
+      "aliases": ["onion", "प्याज", "प्याज़", "कांदा", "kanda"],
+      "markets": {
+        "akola": {"price_per_quintal_inr": 1200, "transport_cost_per_lot_inr": 500},
+        "washim": {"price_per_quintal_inr": 1350, "transport_cost_per_lot_inr": 1000},
+        "amravati": {"price_per_quintal_inr": 1280, "transport_cost_per_lot_inr": 650}
+      }
+    },
+    {
+      "id": "cotton",
+      "labels": {"en": "Cotton", "hi": "कपास", "mr": "कापूस"},
+      "aliases": ["cotton", "कपास", "कापूस", "kapas"],
+      "markets": {
+        "akola": {"price_per_quintal_inr": 7100, "transport_cost_per_lot_inr": 500},
+        "washim": {"price_per_quintal_inr": 7320, "transport_cost_per_lot_inr": 900},
+        "amravati": {"price_per_quintal_inr": 7200, "transport_cost_per_lot_inr": 650}
+      }
+    },
+    {
+      "id": "tomato",
+      "labels": {"en": "Tomato", "hi": "टमाटर", "mr": "टोमॅटो"},
+      "aliases": ["tomato", "टमाटर", "टोमॅटो", "tamatar"],
+      "markets": {
+        "akola": {"price_per_quintal_inr": 900, "transport_cost_per_lot_inr": 500},
+        "washim": {"price_per_quintal_inr": 950, "transport_cost_per_lot_inr": 1000},
+        "amravati": {"price_per_quintal_inr": 980, "transport_cost_per_lot_inr": 650}
+      }
+    }
+  ],
+  "mandis": [
+    {"id": "akola", "labels": {"en": "Akola", "hi": "अकोला", "mr": "अकोला"}, "aliases": ["akola", "अकोला"]},
+    {"id": "washim", "labels": {"en": "Washim", "hi": "वाशिम", "mr": "वाशिम"}, "aliases": ["washim", "वाशिम"]},
+    {"id": "amravati", "labels": {"en": "Amravati", "hi": "अमरावती", "mr": "अमरावती"}, "aliases": ["amravati", "अमरावती"]}
+  ]
+}

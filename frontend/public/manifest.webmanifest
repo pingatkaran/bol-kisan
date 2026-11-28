@@ -1,0 +1,10 @@
+{
+  "name": "Bol Kisan",
+  "short_name": "Bol Kisan",
+  "description": "Voice-first mandi comparison demonstration",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8f2e5",
+  "theme_color": "#225d3a",
+  "icons": []
+}

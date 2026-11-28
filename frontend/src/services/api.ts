@@ -1,0 +1,47 @@
+import type { CompareResponse, DemoData, DraftRequest } from "../types";
+
+export interface HealthResponse {
+  status: "ok";
+  optional_tts_configured: boolean;
+}
+
+async function parseError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { detail?: string | Array<{ msg: string }> };
+    if (typeof body.detail === "string") return body.detail;
+    if (Array.isArray(body.detail)) return body.detail.map((item) => item.msg).join(". ");
+  } catch {
+    // The localized UI will show a safe fallback message.
+  }
+  return `Request failed with status ${response.status}`;
+}
+
+export async function getDemoData(signal?: AbortSignal): Promise<DemoData> {
+  const response = await fetch("/api/demo-data", { signal });
+  if (!response.ok) throw new Error(await parseError(response));
+  return response.json() as Promise<DemoData>;
+}
+
+export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  const response = await fetch("/health", { signal });
+  if (!response.ok) throw new Error(await parseError(response));
+  return response.json() as Promise<HealthResponse>;
+}
+
+export async function compareMandis(draft: DraftRequest, signal?: AbortSignal): Promise<CompareResponse> {
+  const response = await fetch("/api/compare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      crop_id: draft.crop_id,
+      quantity: Number(draft.quantity),
+      quantity_unit: draft.quantity_unit,
+      mandi_a_id: draft.mandi_a_id,
+      mandi_b_id: draft.mandi_b_id,
+      confirmed_by_user: true,
+    }),
+    signal,
+  });
+  if (!response.ok) throw new Error(await parseError(response));
+  return response.json() as Promise<CompareResponse>;
+}

@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.DS_Store
+__pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.log

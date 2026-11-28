@@ -1,0 +1,589 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { speechLanguage, t } from "./i18n";
+import { useSpeechRecognition } from "./hooks/useSpeechRecognition";
+import { useSpeechSynthesis } from "./hooks/useSpeechSynthesis";
+import { compareMandis, getDemoData, getHealth } from "./services/api";
+import { parseTranscript } from "./services/parser";
+import type { CompareResponse, ConversationStep, DemoData, DraftRequest, Language } from "./types";
+
+const emptyDraft: DraftRequest = {
+  crop_id: "",
+  quantity: "",
+  quantity_unit: "quintal",
+  quantity_unit_confirmed: false,
+  mandi_a_id: "",
+  mandi_b_id: "",
+  transcript: "",
+};
+
+const samples: Record<Language, string> = {
+  en: "Compare onion, ten quintals, Akola and Washim",
+  hi: "दस क्विंटल प्याज़ के लिए अकोला और वाशिम की तुलना करें",
+  mr: "दहा क्विंटल कांद्यासाठी अकोला आणि वाशिमची तुलना करा",
+};
+
+const locales: Record<Language, string> = { en: "en-IN", hi: "hi-IN", mr: "mr-IN" };
+type ClarificationFieldName = "crop_id" | "quantity" | "quantity_unit" | "mandi_a_id" | "mandi_b_id";
+
+function App() {
+  const [language, setLanguage] = useState<Language>("en");
+  const [step, setStep] = useState<ConversationStep>("welcome");
+  const [data, setData] = useState<DemoData | null>(null);
+  const [draft, setDraft] = useState<DraftRequest>(emptyDraft);
+  const [result, setResult] = useState<CompareResponse | null>(null);
+  const [message, setMessage] = useState("");
+  const [dataError, setDataError] = useState(false);
+  const [enhancedTtsConfigured, setEnhancedTtsConfigured] = useState(false);
+  const [clarifyField, setClarifyField] = useState<ClarificationFieldName>("crop_id");
+  const requestController = useRef<AbortController | null>(null);
+  const copy = t(language);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [nextData, health] = await Promise.all([getDemoData(), getHealth()]);
+      setData(nextData);
+      setEnhancedTtsConfigured(Boolean(health.optional_tts_configured));
+      setDataError(false);
+    } catch {
+      setDataError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([getDemoData(controller.signal), getHealth(controller.signal)])
+      .then(([nextData, health]) => {
+        setData(nextData);
+        setEnhancedTtsConfigured(Boolean(health.optional_tts_configured));
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof DOMException && error.name === "AbortError")) setDataError(true);
+      });
+    return () => {
+      controller.abort();
+      requestController.current?.abort();
+    };
+  }, []);
+
+  const handleTranscript = useCallback(
+    (transcript: string) => {
+      if (!data) return;
+      const parsed = parseTranscript(transcript, data);
+      setDraft(parsed);
+      setClarifyField(nextClarificationField(parsed) ?? "crop_id");
+      setMessage("");
+      setStep(draftNeedsClarification(parsed) ? "clarify" : "review");
+    },
+    [data],
+  );
+
+  const recognition = useSpeechRecognition(speechLanguage[language], handleTranscript);
+  const synthesis = useSpeechSynthesis(enhancedTtsConfigured);
+
+  const crop = data?.crops.find((item) => item.id === draft.crop_id);
+  const mandiA = data?.mandis.find((item) => item.id === draft.mandi_a_id);
+  const mandiB = data?.mandis.find((item) => item.id === draft.mandi_b_id);
+  const isDraftValid = Boolean(
+    draft.crop_id &&
+      Number(draft.quantity) > 0 &&
+      draft.quantity_unit_confirmed &&
+      draft.mandi_a_id &&
+      draft.mandi_b_id &&
+      draft.mandi_a_id !== draft.mandi_b_id,
+  );
+
+  const confirmationText = useMemo(() => {
+    if (!crop || !mandiA || !mandiB) return "";
+    return `${copy.confirmPrefix} ${crop.labels[language]}, ${draft.quantity} ${draft.quantity_unit === "quintal" ? copy.quintal : copy.kg}, ${mandiA.labels[language]} — ${mandiB.labels[language]}.`;
+  }, [copy, crop, draft.quantity, draft.quantity_unit, language, mandiA, mandiB]);
+
+  const spokenResult = useMemo(() => {
+    if (!result || !data) return "";
+    const first = result.results[0];
+    const second = result.results[1];
+    const selectedCrop = data.crops.find((item) => item.id === result.crop.id)?.labels[language] ?? result.crop.labels.en;
+    const winner = data.mandis.find((item) => item.id === result.recommended_mandi_id)?.labels[language];
+    const format = (amount: number) => new Intl.NumberFormat(locales[language]).format(amount);
+    if (result.outcome === "tie") {
+      return `${selectedCrop}. ${copy.tie}. ${copy.reminder} ${copy.demoBadge}.`;
+    }
+    return `${selectedCrop}, ${result.quantity.entered_value} ${result.quantity.entered_unit === "quintal" ? copy.quintal : copy.kg}. ${copy.higherAt} ${winner}. ${copy.difference} ₹${format(result.net_difference_inr)}. ${first.mandi_name} ₹${format(first.estimated_net_proceeds_inr)}. ${second.mandi_name} ₹${format(second.estimated_net_proceeds_inr)}. ${copy.reminder} ${copy.demoBadge}.`;
+  }, [copy, data, language, result]);
+
+  function updateDraft(field: keyof DraftRequest, value: string) {
+    setDraft((current) => ({
+      ...current,
+      [field]: value,
+      ...(field === "quantity_unit" ? { quantity_unit_confirmed: true } : {}),
+    }));
+    setMessage("");
+  }
+
+  function useSample() {
+    if (!data) return;
+    handleTranscript(samples[language]);
+  }
+
+  function openManualEntry() {
+    setDraft((current) => ({ ...current, quantity_unit_confirmed: true }));
+    setMessage("");
+    setStep("review");
+  }
+
+  function continueClarification() {
+    if (!isClarificationComplete(clarifyField, draft)) {
+      setMessage(copy.required);
+      return;
+    }
+    setMessage("");
+    const nextField = nextClarificationField(draft);
+    if (nextField) setClarifyField(nextField);
+    else setStep("review");
+  }
+
+  function reviewDraft() {
+    if (!isDraftValid) {
+      setMessage(copy.required);
+      return;
+    }
+    setMessage("");
+    setStep("confirm");
+    synthesis.speak(confirmationText, speechLanguage[language]);
+  }
+
+  async function submitComparison() {
+    synthesis.stop();
+    requestController.current?.abort();
+    const controller = new AbortController();
+    requestController.current = controller;
+    setStep("loading");
+    setMessage("");
+    try {
+      const response = await compareMandis(draft, controller.signal);
+      setResult(response);
+      setStep("result");
+      window.setTimeout(() => {
+        const nextSpokenResult = buildSpokenResult(response, data, language, copy);
+        synthesis.speak(nextSpokenResult, speechLanguage[language]);
+      }, 100);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setMessage(copy.apiError);
+      setStep("error");
+    }
+  }
+
+  function restart() {
+    requestController.current?.abort();
+    recognition.stop();
+    synthesis.stop();
+    setDraft(emptyDraft);
+    setResult(null);
+    setMessage("");
+    setStep("welcome");
+  }
+
+  if (dataError) {
+    return (
+      <main className="centered-shell">
+        <section className="status-card" role="alert">
+          <LeafMark />
+          <h1>Bol Kisan</h1>
+          <h2>{copy.errorTitle}</h2>
+          <p>{copy.apiError}</p>
+          <button className="button primary" onClick={() => void loadData()}>{copy.retry}</button>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <div className="app-shell" lang={language}>
+      <header className="topbar">
+        <a className="brand" href="#main" aria-label="Bol Kisan home" onClick={restart}>
+          <LeafMark />
+          <span>Bol Kisan</span>
+        </a>
+        <label className="language-control">
+          <span>{copy.language}</span>
+          <select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>
+            <option value="mr">मराठी</option>
+            <option value="hi">हिंदी</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      </header>
+
+      <div className="demo-ribbon" role="status">{copy.demoBadge}</div>
+
+      <main id="main" className="main-content">
+        {step === "welcome" && (
+          <section className="welcome-panel">
+            <div className="hero-copy">
+              <p className="eyebrow">BOL KISAN</p>
+              <h1>{copy.tagline}</h1>
+              <p className="intro">{copy.intro}</p>
+            </div>
+
+            <div className="voice-zone">
+              <button
+                className={`mic-button ${recognition.isListening ? "listening" : ""}`}
+                onClick={recognition.isListening ? recognition.stop : recognition.start}
+                disabled={!data || !recognition.supported}
+                aria-label={recognition.isListening ? copy.stop : copy.speak}
+              >
+                <MicIcon />
+              </button>
+              <strong>{recognition.isListening ? copy.listening : copy.speak}</strong>
+              <p>{copy.browserNote}</p>
+              {!recognition.supported && <p className="inline-message" role="status">{copy.unavailable}</p>}
+              {recognition.error && (
+                <p className="inline-message" role="alert">
+                  {recognition.error === "permission" ? copy.permission : copy.unclear}
+                </p>
+              )}
+            </div>
+
+            <div className="welcome-actions">
+              <button className="button primary" onClick={useSample} disabled={!data}>{copy.sample}</button>
+              <button className="button secondary" onClick={openManualEntry} disabled={!data}>{copy.manual}</button>
+            </div>
+          </section>
+        )}
+
+        {step === "review" && data && (
+          <section className="flow-panel">
+            <div className="section-heading">
+              <span className="step-number">1</span>
+              <div>
+                <h1>{copy.reviewTitle}</h1>
+                <p>{copy.reviewHelp}</p>
+              </div>
+            </div>
+
+            {draft.transcript && (
+              <div className="transcript-card">
+                <span>{copy.transcript}</span>
+                <p>“{draft.transcript}”</p>
+              </div>
+            )}
+
+            <div className="form-grid">
+              <label>
+                <span>{copy.crop}</span>
+                <select value={draft.crop_id} onChange={(event) => updateDraft("crop_id", event.target.value)}>
+                  <option value="">—</option>
+                  {data.crops.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+                </select>
+              </label>
+              <label>
+                <span>{copy.quantity}</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0.01"
+                  max={draft.quantity_unit === "kg" ? "100000" : "1000"}
+                  step="0.01"
+                  value={draft.quantity}
+                  onChange={(event) => updateDraft("quantity", event.target.value)}
+                />
+              </label>
+              <label>
+                <span>{copy.unit}</span>
+                <select value={draft.quantity_unit} onChange={(event) => updateDraft("quantity_unit", event.target.value)}>
+                  <option value="quintal">{copy.quintal}</option>
+                  <option value="kg">{copy.kg}</option>
+                </select>
+              </label>
+              <label>
+                <span>{copy.firstMandi}</span>
+                <select value={draft.mandi_a_id} onChange={(event) => updateDraft("mandi_a_id", event.target.value)}>
+                  <option value="">—</option>
+                  {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+                </select>
+              </label>
+              <label>
+                <span>{copy.secondMandi}</span>
+                <select value={draft.mandi_b_id} onChange={(event) => updateDraft("mandi_b_id", event.target.value)}>
+                  <option value="">—</option>
+                  {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {message && <p className="inline-message" role="alert">{message}</p>}
+            <div className="flow-actions">
+              <button className="button ghost" onClick={restart}>{copy.restart}</button>
+              <button className="button primary" onClick={reviewDraft}>{copy.continue}</button>
+            </div>
+          </section>
+        )}
+
+        {step === "clarify" && data && (
+          <section className="flow-panel clarify-panel">
+            <div className="section-heading">
+              <span className="step-number">1</span>
+              <div>
+                <h1>{clarificationPrompt(clarifyField, copy)}</h1>
+                <p>{copy.reviewHelp}</p>
+              </div>
+            </div>
+            {draft.transcript && (
+              <div className="transcript-card">
+                <span>{copy.transcript}</span>
+                <p>“{draft.transcript}”</p>
+              </div>
+            )}
+            <ClarificationField field={clarifyField} draft={draft} data={data} language={language} copy={copy} onChange={updateDraft} />
+            {message && <p className="inline-message" role="alert">{message}</p>}
+            <div className="flow-actions">
+              <button className="button ghost" onClick={restart}>{copy.restart}</button>
+              <button className="button primary" onClick={continueClarification}>{copy.continue}</button>
+            </div>
+          </section>
+        )}
+
+        {step === "confirm" && (
+          <section className="flow-panel confirm-panel">
+            <div className="section-heading">
+              <span className="step-number">2</span>
+              <div><h1>{copy.confirmTitle}</h1></div>
+            </div>
+            <p className="confirmation-sentence">{confirmationText}</p>
+            <div className="confirmation-actions">
+              <button className="button primary large" onClick={() => void submitComparison()}>{copy.confirm}</button>
+              <button className="button secondary" onClick={() => { synthesis.stop(); setStep("review"); }}>{copy.correct}</button>
+              <button className="button ghost" onClick={restart}>{copy.restart}</button>
+            </div>
+          </section>
+        )}
+
+        {step === "loading" && (
+          <section className="status-card" aria-live="polite">
+            <div className="loader" aria-hidden="true" />
+            <h1>{copy.comparing}</h1>
+          </section>
+        )}
+
+        {step === "error" && (
+          <section className="status-card" role="alert">
+            <h1>{copy.errorTitle}</h1>
+            <p>{message}</p>
+            <div className="flow-actions">
+              <button className="button secondary" onClick={() => setStep("review")}>{copy.correct}</button>
+              <button className="button primary" onClick={() => void submitComparison()}>{copy.retry}</button>
+            </div>
+          </section>
+        )}
+
+        {step === "result" && result && data && (
+          <ResultView
+            result={result}
+            data={data}
+            language={language}
+            spokenResult={spokenResult}
+            onSpeak={() => synthesis.speak(spokenResult, speechLanguage[language])}
+            onStop={synthesis.stop}
+            isSpeaking={synthesis.isSpeaking}
+            onRestart={restart}
+          />
+        )}
+      </main>
+
+      <footer>
+        <p>{copy.privacy}</p>
+        <p>Dataset {data?.dataset_version ?? "—"} · {data?.prepared_at ?? "—"}</p>
+      </footer>
+    </div>
+  );
+}
+
+function ResultView({
+  result,
+  data,
+  language,
+  spokenResult,
+  onSpeak,
+  onStop,
+  isSpeaking,
+  onRestart,
+}: {
+  result: CompareResponse;
+  data: DemoData;
+  language: Language;
+  spokenResult: string;
+  onSpeak: () => void;
+  onStop: () => void;
+  isSpeaking: boolean;
+  onRestart: () => void;
+}) {
+  const copy = t(language);
+  const formatMoney = (amount: number) => new Intl.NumberFormat(locales[language], {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(amount);
+  const winner = data.mandis.find((item) => item.id === result.recommended_mandi_id);
+
+  return (
+    <section className="result-panel" aria-live="polite">
+      <div className="result-header">
+        <div>
+          <p className="eyebrow">{copy.resultTitle}</p>
+          <h1>{result.outcome === "tie" ? copy.tie : `${copy.higherAt} ${winner?.labels[language]}`}</h1>
+          {result.outcome !== "tie" && (
+            <p className="difference-line">{copy.difference} <strong>{formatMoney(result.net_difference_inr)}</strong></p>
+          )}
+        </div>
+        <span className="demo-stamp">{copy.disclaimerLabel}</span>
+      </div>
+
+      <div className="result-context">
+        <strong>{result.crop.labels[language]}</strong>
+        <span>{result.quantity.entered_value} {result.quantity.entered_unit === "quintal" ? copy.quintal : copy.kg}</span>
+      </div>
+
+      <div className="market-grid">
+        {result.results.map((market) => {
+          const localizedMandi = data.mandis.find((item) => item.id === market.mandi_id)?.labels[language] ?? market.mandi_name;
+          const recommended = market.mandi_id === result.recommended_mandi_id;
+          return (
+            <article className={`market-card ${recommended ? "recommended" : ""}`} key={market.mandi_id}>
+              <div className="market-title">
+                <h2>{localizedMandi}</h2>
+                {recommended && <span aria-label={copy.higherAt}>✓</span>}
+              </div>
+              <dl>
+                <div><dt>{copy.price}</dt><dd>{formatMoney(market.price_per_quintal_inr)}</dd></div>
+                <div><dt>{copy.gross}</dt><dd>{formatMoney(market.gross_proceeds_inr)}</dd></div>
+                <div><dt>{copy.transport}</dt><dd>− {formatMoney(market.transport_cost_per_lot_inr)}</dd></div>
+                <div className="net-row"><dt>{copy.net}</dt><dd>{formatMoney(market.estimated_net_proceeds_inr)}</dd></div>
+              </dl>
+            </article>
+          );
+        })}
+      </div>
+
+      <div className="trust-note">
+        <strong>{copy.demoBadge}</strong>
+        <p>{copy.reminder}</p>
+        <p>{copy.limits}</p>
+      </div>
+
+      <div className="result-actions">
+        <button className="button secondary" onClick={isSpeaking ? onStop : onSpeak} disabled={!spokenResult}>
+          {isSpeaking ? copy.stopAudio : copy.repeat}
+        </button>
+        <button className="button primary" onClick={onRestart}>{copy.compareAnother}</button>
+      </div>
+    </section>
+  );
+}
+
+function buildSpokenResult(result: CompareResponse, data: DemoData | null, language: Language, copy: ReturnType<typeof t>) {
+  if (!data) return "";
+  const selectedCrop = data.crops.find((item) => item.id === result.crop.id)?.labels[language] ?? result.crop.labels.en;
+  const winner = data.mandis.find((item) => item.id === result.recommended_mandi_id)?.labels[language];
+  const format = (amount: number) => new Intl.NumberFormat(locales[language]).format(amount);
+  if (result.outcome === "tie") return `${selectedCrop}. ${copy.tie}. ${copy.reminder} ${copy.demoBadge}.`;
+  return `${selectedCrop}, ${result.quantity.entered_value} ${result.quantity.entered_unit === "quintal" ? copy.quintal : copy.kg}. ${copy.higherAt} ${winner}. ${copy.difference} ₹${format(result.net_difference_inr)}. ${result.results[0].mandi_name} ₹${format(result.results[0].estimated_net_proceeds_inr)}. ${result.results[1].mandi_name} ₹${format(result.results[1].estimated_net_proceeds_inr)}. ${copy.reminder} ${copy.demoBadge}.`;
+}
+
+function draftNeedsClarification(draft: DraftRequest) {
+  return !draft.crop_id || !draft.quantity || Number(draft.quantity) <= 0 || !draft.quantity_unit_confirmed || !draft.mandi_a_id || !draft.mandi_b_id;
+}
+
+function nextClarificationField(draft: DraftRequest): ClarificationFieldName | null {
+  if (!draft.crop_id) return "crop_id";
+  if (!draft.quantity || Number(draft.quantity) <= 0) return "quantity";
+  if (!draft.quantity_unit_confirmed) return "quantity_unit";
+  if (!draft.mandi_a_id) return "mandi_a_id";
+  if (!draft.mandi_b_id) return "mandi_b_id";
+  return null;
+}
+
+function isClarificationComplete(field: ClarificationFieldName, draft: DraftRequest) {
+  if (field === "quantity") return Boolean(draft.quantity && Number(draft.quantity) > 0);
+  if (field === "quantity_unit") return draft.quantity_unit_confirmed;
+  return Boolean(draft[field]);
+}
+
+function clarificationPrompt(field: ClarificationFieldName, copy: ReturnType<typeof t>) {
+  if (field === "crop_id") return copy.clarifyCrop;
+  if (field === "quantity") return copy.clarifyQuantity;
+  if (field === "quantity_unit") return copy.clarifyUnit;
+  if (field === "mandi_a_id") return copy.clarifyFirstMandi;
+  return copy.clarifySecondMandi;
+}
+
+function ClarificationField({ field, draft, data, language, copy, onChange }: {
+  field: ClarificationFieldName;
+  draft: DraftRequest;
+  data: DemoData;
+  language: Language;
+  copy: ReturnType<typeof t>;
+  onChange: (field: keyof DraftRequest, value: string) => void;
+}) {
+  if (field === "crop_id") {
+    return (
+      <label className="single-field">
+        <span>{copy.crop}</span>
+        <select value={draft.crop_id} onChange={(event) => onChange("crop_id", event.target.value)}>
+          <option value="">—</option>
+          {data.crops.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+        </select>
+      </label>
+    );
+  }
+  if (field === "quantity") {
+    return (
+      <label className="single-field">
+        <span>{copy.quantity}</span>
+        <input type="number" inputMode="decimal" min="0.01" max="100000" step="0.01" value={draft.quantity} onChange={(event) => onChange("quantity", event.target.value)} />
+      </label>
+    );
+  }
+  if (field === "quantity_unit") {
+    return (
+      <label className="single-field">
+        <span>{copy.unit}</span>
+        <select value="" onChange={(event) => onChange("quantity_unit", event.target.value)}>
+          <option value="">—</option>
+          <option value="quintal">{copy.quintal}</option>
+          <option value="kg">{copy.kg}</option>
+        </select>
+      </label>
+    );
+  }
+  const mandiField = field as "mandi_a_id" | "mandi_b_id";
+  const excluded = mandiField === "mandi_b_id" ? draft.mandi_a_id : draft.mandi_b_id;
+  return (
+    <label className="single-field">
+      <span>{mandiField === "mandi_a_id" ? copy.firstMandi : copy.secondMandi}</span>
+      <select value={draft[mandiField]} onChange={(event) => onChange(mandiField, event.target.value)}>
+        <option value="">—</option>
+        {data.mandis.filter((item) => item.id !== excluded).map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function LeafMark() {
+  return (
+    <svg className="leaf-mark" viewBox="0 0 48 48" aria-hidden="true">
+      <path d="M10 29C23 29 34 21 38 7c2 17-5 30-20 33-7 1-11-4-8-11Z" fill="currentColor" />
+      <path d="M14 35c7-10 14-16 24-21" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="8" y="2" width="8" height="13" rx="4" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export default App;

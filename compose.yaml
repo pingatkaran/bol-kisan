@@ -1,0 +1,31 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:4173,http://localhost:5173}
+      CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
+      CARTESIA_MODEL_ID: ${CARTESIA_MODEL_ID:-sonic-3.6}
+      CARTESIA_VOICE_ID: ${CARTESIA_VOICE_ID:-}
+      CARTESIA_API_VERSION: ${CARTESIA_API_VERSION:-2026-08-14}
+      REQUEST_TIMEOUT_SECONDS: ${REQUEST_TIMEOUT_SECONDS:-15}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      BACKEND_URL: backend:8000
+      PORT: 8080
+    ports:
+      - "${FRONTEND_PORT:-4173}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy

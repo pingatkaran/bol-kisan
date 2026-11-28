@@ -1,0 +1,74 @@
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+
+QuantityUnit = Literal["quintal", "kg"]
+
+
+class CompareRequest(BaseModel):
+    crop_id: str = Field(min_length=1, max_length=50)
+    quantity: Decimal = Field(gt=0, le=100000)
+    quantity_unit: QuantityUnit
+    mandi_a_id: str = Field(min_length=1, max_length=50)
+    mandi_b_id: str = Field(min_length=1, max_length=50)
+    confirmed_by_user: Literal[True]
+
+    @model_validator(mode="after")
+    def mandis_must_differ(self) -> "CompareRequest":
+        if self.mandi_a_id == self.mandi_b_id:
+            raise ValueError("Choose two different mandis")
+        return self
+
+
+class LocalizedLabel(BaseModel):
+    en: str
+    hi: str
+    mr: str
+
+
+class CropSummary(BaseModel):
+    id: str
+    labels: LocalizedLabel
+
+
+class MandiSummary(BaseModel):
+    id: str
+    labels: LocalizedLabel
+    aliases: list[str]
+
+
+class QuantityResult(BaseModel):
+    entered_value: Decimal
+    entered_unit: QuantityUnit
+    quintals: Decimal
+
+
+class MandiResult(BaseModel):
+    mandi_id: str
+    mandi_name: str
+    price_per_quintal_inr: int
+    gross_proceeds_inr: int
+    transport_cost_per_lot_inr: int
+    estimated_net_proceeds_inr: int
+
+
+class CompareResponse(BaseModel):
+    data_status: Literal["demo"]
+    is_live: Literal[False]
+    dataset_version: str
+    prepared_at: str
+    crop: CropSummary
+    quantity: QuantityResult
+    results: list[MandiResult]
+    recommended_mandi_id: str | None
+    net_difference_inr: int
+    outcome: Literal["recommendation", "tie"]
+    disclaimer: str
+    excluded_costs: list[str]
+
+
+class TTSRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=800)
+    language: Literal["en-IN", "hi-IN", "mr-IN"]
