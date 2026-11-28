@@ -72,3 +72,23 @@ class CompareResponse(BaseModel):
 class TTSRequest(BaseModel):
     text: str = Field(min_length=1, max_length=800)
     language: Literal["en-IN", "hi-IN", "mr-IN"]
+    voice_id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-fA-F-]{36}$",
+        description="Optional Cartesia voice UUID selected from /api/voices.",
+    )
+
+
+class IndianVoice(BaseModel):
+    id: str
+    name: str
+    language: str
+    language_name: str
+    gender: str
+    tagline: str
+
+
+class VoiceCatalogResponse(BaseModel):
+    voices: list[IndianVoice]
+    count: int
+    default_voice_ids: dict[str, str]

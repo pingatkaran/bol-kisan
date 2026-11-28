@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { speechLanguage, t } from "./i18n";
 import { useSpeechRecognition } from "./hooks/useSpeechRecognition";
 import { useSpeechSynthesis } from "./hooks/useSpeechSynthesis";
-import { compareMandis, getDemoData, getHealth } from "./services/api";
+import { compareMandis, getDemoData, getHealth, getIndianVoices } from "./services/api";
+import type { IndianVoice } from "./services/api";
 import { parseTranscript } from "./services/parser";
 import type { CompareResponse, ConversationStep, DemoData, DraftRequest, Language } from "./types";
 
@@ -34,6 +35,8 @@ function App() {
   const [message, setMessage] = useState("");
   const [dataError, setDataError] = useState(false);
   const [enhancedTtsConfigured, setEnhancedTtsConfigured] = useState(false);
+  const [voices, setVoices] = useState<IndianVoice[]>([]);
+  const [selectedVoiceId, setSelectedVoiceId] = useState("");
   const [clarifyField, setClarifyField] = useState<ClarificationFieldName>("crop_id");
   const requestController = useRef<AbortController | null>(null);
   const copy = t(language);
@@ -43,6 +46,10 @@ function App() {
       const [nextData, health] = await Promise.all([getDemoData(), getHealth()]);
       setData(nextData);
       setEnhancedTtsConfigured(Boolean(health.optional_tts_configured));
+      if (health.optional_tts_configured) {
+        const catalog = await getIndianVoices();
+        setVoices(catalog.voices);
+      }
       setDataError(false);
     } catch {
       setDataError(true);
@@ -55,6 +62,11 @@ function App() {
       .then(([nextData, health]) => {
         setData(nextData);
         setEnhancedTtsConfigured(Boolean(health.optional_tts_configured));
+        if (health.optional_tts_configured) {
+          void getIndianVoices(controller.signal)
+            .then((catalog) => setVoices(catalog.voices))
+            .catch(() => setVoices([]));
+        }
       })
       .catch((error: unknown) => {
         if (!(error instanceof DOMException && error.name === "AbortError")) setDataError(true);
@@ -78,7 +90,17 @@ function App() {
   );
 
   const recognition = useSpeechRecognition(speechLanguage[language], handleTranscript);
-  const synthesis = useSpeechSynthesis(enhancedTtsConfigured);
+  const synthesis = useSpeechSynthesis(enhancedTtsConfigured, selectedVoiceId);
+
+  const voiceGroups = useMemo(() => {
+    const groups = new Map<string, IndianVoice[]>();
+    for (const voice of voices) {
+      const current = groups.get(voice.language_name) ?? [];
+      current.push(voice);
+      groups.set(voice.language_name, current);
+    }
+    return Array.from(groups.entries());
+  }, [voices]);
 
   const crop = data?.crops.find((item) => item.id === draft.crop_id);
   const mandiA = data?.mandis.find((item) => item.id === draft.mandi_a_id);
@@ -204,14 +226,33 @@ function App() {
           <LeafMark />
           <span>Bol Kisan</span>
         </a>
-        <label className="language-control">
-          <span>{copy.language}</span>
-          <select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>
-            <option value="mr">मराठी</option>
-            <option value="hi">हिंदी</option>
-            <option value="en">English</option>
-          </select>
-        </label>
+        <div className="header-controls">
+          {enhancedTtsConfigured && voices.length > 0 && (
+            <label className="voice-control">
+              <span>{copy.voice}</span>
+              <select value={selectedVoiceId} onChange={(event) => setSelectedVoiceId(event.target.value)}>
+                <option value="">{copy.automaticVoice}</option>
+                {voiceGroups.map(([languageName, languageVoices]) => (
+                  <optgroup key={languageName} label={languageName}>
+                    {languageVoices.map((voice) => (
+                      <option key={voice.id} value={voice.id}>
+                        {voice.name}{voice.tagline ? ` — ${voice.tagline}` : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="language-control">
+            <span>{copy.language}</span>
+            <select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>
+              <option value="mr">मराठी</option>
+              <option value="hi">हिंदी</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+        </div>
       </header>
 
       <div className="demo-ribbon" role="status">{copy.demoBadge}</div>

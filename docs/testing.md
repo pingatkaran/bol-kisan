@@ -38,6 +38,13 @@ Record the browser, operating system, device or emulator, viewport, and result f
 - Confirm that the microphone stops when recognition ends, the user stops it, or the workflow advances.
 - Test English, Hindi, and Marathi separately. Record recognition errors and corrections.
 
+## Enhanced Indian voices
+
+- With `CARTESIA_API_KEY` configured, confirm the voice selector loads and groups every India-native catalog voice by language.
+- Leave the selector on automatic and verify English, Hindi, and Marathi each produce audio with their locale-aware default.
+- Select one voice manually and verify it is retained for confirmation, result, and repeat playback.
+- Make the provider unavailable and verify the visible result remains intact and browser speech is attempted as a fallback.
+
 ## Responsive and accessible use
 
 - Test at 360 × 800, 768 × 1024, and desktop width.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SpeechLanguage } from "../types";
 
-export function useSpeechSynthesis(enhancedConfigured = false) {
+export function useSpeechSynthesis(enhancedConfigured = false, selectedVoiceId = "") {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const supported = "speechSynthesis" in window;
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -52,7 +52,7 @@ export function useSpeechSynthesis(enhancedConfigured = false) {
       void fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, language }),
+        body: JSON.stringify({ text, language, voice_id: selectedVoiceId || null }),
         signal: controller.signal,
       })
         .then((response) => {
@@ -80,7 +80,7 @@ export function useSpeechSynthesis(enhancedConfigured = false) {
           speakInBrowser(text, language);
         });
     },
-    [cleanEnhancedAudio, enhancedConfigured, speakInBrowser, stop],
+    [cleanEnhancedAudio, enhancedConfigured, selectedVoiceId, speakInBrowser, stop],
   );
 
   useEffect(() => () => {

@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     cartesia_voice_id: str = ""
     cartesia_api_version: str = "2026-08-14"
     request_timeout_seconds: float = 15.0
+    voice_catalog_ttl_seconds: int = 3600
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -20,7 +21,7 @@ class Settings(BaseSettings):
 
     @property
     def cartesia_configured(self) -> bool:
-        return bool(self.cartesia_api_key and self.cartesia_voice_id)
+        return bool(self.cartesia_api_key)
 
 
 @lru_cache

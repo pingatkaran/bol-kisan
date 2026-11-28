@@ -99,3 +99,16 @@ def test_cartesia_payload_matches_current_bytes_contract() -> None:
     assert payload["voice"] == "voice-id"
     assert payload["locale"] == "mr-IN"
     assert payload["output_format"]["container"] == "wav"
+
+
+def test_cartesia_uses_locale_default_without_configured_voice() -> None:
+    settings = Settings(cartesia_api_key="secret")
+    payload = build_cartesia_payload(TTSRequest(text="नमस्ते", language="hi-IN"), settings)
+    assert payload["voice"] == "6b02ffe5-e3cb-48c0-a023-c72f85953375"
+
+
+def test_request_voice_overrides_configured_default() -> None:
+    selected = "4459a9a5-69d6-4680-b970-e13dc51845b6"
+    settings = Settings(cartesia_api_key="secret", cartesia_voice_id="configured-voice")
+    payload = build_cartesia_payload(TTSRequest(text="नमस्ते", language="hi-IN", voice_id=selected), settings)
+    assert payload["voice"] == selected

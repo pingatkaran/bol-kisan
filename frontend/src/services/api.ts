@@ -5,6 +5,21 @@ export interface HealthResponse {
   optional_tts_configured: boolean;
 }
 
+export interface IndianVoice {
+  id: string;
+  name: string;
+  language: string;
+  language_name: string;
+  gender: string;
+  tagline: string;
+}
+
+export interface VoiceCatalogResponse {
+  voices: IndianVoice[];
+  count: number;
+  default_voice_ids: Record<string, string>;
+}
+
 async function parseError(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { detail?: string | Array<{ msg: string }> };
@@ -26,6 +41,12 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   const response = await fetch("/health", { signal });
   if (!response.ok) throw new Error(await parseError(response));
   return response.json() as Promise<HealthResponse>;
+}
+
+export async function getIndianVoices(signal?: AbortSignal): Promise<VoiceCatalogResponse> {
+  const response = await fetch("/api/voices", { signal });
+  if (!response.ok) throw new Error(await parseError(response));
+  return response.json() as Promise<VoiceCatalogResponse>;
 }
 
 export async function compareMandis(draft: DraftRequest, signal?: AbortSignal): Promise<CompareResponse> {

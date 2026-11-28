@@ -89,18 +89,19 @@ Then complete the manual checklist in [docs/testing.md](docs/testing.md).
 
 Chrome and other Chromium-based browsers may expose browser speech recognition. Availability and language accuracy depend on the browser, operating system, installed voices, device, and connection. Microphone access starts only after the microphone button is pressed. The app does not upload or persist recordings or transcripts.
 
-Browser speech synthesis is the default output. If the selected language voice is unavailable, the visible result remains usable.
+Browser speech synthesis is the no-key output. If the selected language voice is unavailable, the visible result remains usable.
 
 ## Optional Cartesia
 
-The backend includes an optional `POST /api/tts` adapter. Copy `.env.example` to `.env` and set the following values locally or as Render secrets:
+The backend includes `POST /api/tts` and a cached `GET /api/voices` catalog. With a Cartesia key, the app loads every current India-native voice and groups them by language in the voice selector. Copy `.env.example` to `.env` and set:
 
 ```dotenv
 CARTESIA_API_KEY=
-CARTESIA_VOICE_ID=
 CARTESIA_MODEL_ID=sonic-3.6
 CARTESIA_API_VERSION=2026-08-14
 ```
+
+`CARTESIA_VOICE_ID` is optional. Leave it blank to use the automatic locale-aware defaults (Krishna for Indian English, Sneha for Hindi, and Tanvi for Marathi) and allow the user to choose from the full India-native catalog. The current provider catalog includes Indian English, Hindi, Marathi, Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi, Odia, and Urdu voices; the endpoint remains dynamic so newly added voices appear without a code release.
 
 When configured, the frontend requests server-generated audio and falls back to browser speech if the provider fails. The browser path remains available when this configuration is absent. Keys belong only in environment variables. Never use a `VITE_` variable for a provider key.
 
@@ -111,7 +112,16 @@ The root `render.yaml` defines two Docker web services:
 - `bol-kisan-api` builds `backend/Dockerfile` and exposes `/health`.
 - `bol-kisan-web` builds `frontend/Dockerfile` and proxies API traffic over Render's private network.
 
-Push the repository to GitHub, create a Render Blueprint from the repository, and apply it. Cartesia variables are optional secrets. Render supplies `PORT` to each service, and both containers bind to it.
+Deployment steps:
+
+1. Create an empty GitHub repository and push this project to its default branch.
+2. In Render, select **New → Blueprint**, connect GitHub, and choose the repository. Render detects the root `render.yaml`.
+3. During Blueprint creation, enter `CARTESIA_API_KEY` for `bol-kisan-api`. It is optional for the core demo but required for the enhanced voice catalog and audio.
+4. Apply the Blueprint. It creates `bol-kisan-api` and `bol-kisan-web` as Docker web services and connects the frontend to the API over Render's private network.
+5. Wait until the API `/health` and frontend `/healthz` checks pass, then open the public `bol-kisan-web` URL.
+6. Test one sample comparison, all three UI languages, voice playback, microphone permission, and the mobile layout on the deployed HTTPS URL.
+
+No Docker registry or manual image upload is required: Render builds both Dockerfiles from the GitHub repository. Render supplies `PORT` to each service, and both containers bind to it. Keep the API key only in the API service's secret environment variables; never add it to GitHub or the frontend service.
 
 Free Render web services can spin down after inactivity. The first request after a pause can take longer while a service starts.
 

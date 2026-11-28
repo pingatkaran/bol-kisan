@@ -7,6 +7,6 @@
 - Hindi and Marathi recognition quality has not been validated with field recordings, dialects, background noise, or a representative speaker set.
 - The parser recognizes a small set of crop names, mandi names, units, and number words. Manual correction is the supported recovery path.
 - Browser speech synthesis depends on installed system voices. The displayed result remains authoritative when speech is missing or unclear.
-- The optional Cartesia adapter is implemented but requires a key, voice ID, and live-provider verification before it can be described as active.
+- The optional Cartesia adapter requires a key. It loads India-native voices dynamically, uses locale-aware defaults, and falls back to browser speech when the provider or catalog is unavailable.
 - The prototype has no farmer account, memory, alerts, WhatsApp, IVR, missed-call callback, live mandi feed, weather advice, crop diagnosis, schemes, human callback, or FPO selling workflow.
 - This is a demonstration decision aid. A farmer should confirm current prices and actual charges before deciding where to sell.
