@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router
 from app.core.config import get_settings
@@ -32,3 +35,10 @@ def health() -> dict:
         "demo_data_available": True,
         "optional_tts_configured": settings.cartesia_configured,
     }
+
+
+# The root Render image includes the production frontend here. Local development
+# and Docker Compose keep using the separate Vite/Nginx frontend service.
+static_dir = Path(__file__).resolve().parents[1] / "static"
+if static_dir.is_dir():
+    app.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")

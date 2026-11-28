@@ -30,7 +30,7 @@ Starting again aborts a pending comparison, stops recognition, stops speech outp
 
 Docker Compose starts an API container on host port 8000 and an Nginx frontend on host port 4173. Nginx serves the built React application and forwards `/api/*` and `/health` to the API container.
 
-The Render Blueprint creates the same two images as separate web services. The frontend obtains the API service's private host and port through a Blueprint service reference. Public browser traffic stays on the frontend origin.
+The Render Blueprint builds the root multi-stage Dockerfile as one web service. That image compiles the React app, copies it into the FastAPI image, and mounts it after the API routes. This same-origin production layout works on Render's free plan without relying on inbound private-network traffic between free services.
 
 ## Data and arithmetic
 

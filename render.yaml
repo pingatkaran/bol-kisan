@@ -1,8 +1,7 @@
 services:
   - type: web
-    name: bol-kisan-api
+    name: bol-kisan
     runtime: docker
-    rootDir: backend
     dockerfilePath: ./Dockerfile
     plan: free
     healthCheckPath: /health
@@ -19,17 +18,3 @@ services:
         value: 15
       - key: VOICE_CATALOG_TTL_SECONDS
         value: 3600
-
-  - type: web
-    name: bol-kisan-web
-    runtime: docker
-    rootDir: frontend
-    dockerfilePath: ./Dockerfile
-    plan: free
-    healthCheckPath: /healthz
-    envVars:
-      - key: BACKEND_URL
-        fromService:
-          type: web
-          name: bol-kisan-api
-          property: hostport

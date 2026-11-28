@@ -107,21 +107,18 @@ When configured, the frontend requests server-generated audio and falls back to 
 
 ## Deploy to Render
 
-The root `render.yaml` defines two Docker web services:
-
-- `bol-kisan-api` builds `backend/Dockerfile` and exposes `/health`.
-- `bol-kisan-web` builds `frontend/Dockerfile` and proxies API traffic over Render's private network.
+The root `render.yaml` defines one Docker web service. Its multi-stage root `Dockerfile` builds the React frontend, copies it into the FastAPI image, and serves the UI and API from one HTTPS origin. Local Docker Compose intentionally remains split into frontend and backend services for development.
 
 Deployment steps:
 
 1. Create an empty GitHub repository and push this project to its default branch.
 2. In Render, select **New → Blueprint**, connect GitHub, and choose the repository. Render detects the root `render.yaml`.
-3. During Blueprint creation, enter `CARTESIA_API_KEY` for `bol-kisan-api`. It is optional for the core demo but required for the enhanced voice catalog and audio.
-4. Apply the Blueprint. It creates `bol-kisan-api` and `bol-kisan-web` as Docker web services and connects the frontend to the API over Render's private network.
-5. Wait until the API `/health` and frontend `/healthz` checks pass, then open the public `bol-kisan-web` URL.
+3. During Blueprint creation, enter `CARTESIA_API_KEY` for `bol-kisan`. It is optional for the core demo but required for the enhanced voice catalog and audio.
+4. Apply the Blueprint. It builds the root Dockerfile and creates the `bol-kisan` web service.
+5. Wait until the `/health` check passes, then open the service's public `.onrender.com` URL.
 6. Test one sample comparison, all three UI languages, voice playback, microphone permission, and the mobile layout on the deployed HTTPS URL.
 
-No Docker registry or manual image upload is required: Render builds both Dockerfiles from the GitHub repository. Render supplies `PORT` to each service, and both containers bind to it. Keep the API key only in the API service's secret environment variables; never add it to GitHub or the frontend service.
+No Docker registry or manual image upload is required: Render builds the root Dockerfile from the GitHub repository. Render supplies `PORT`, and the container binds to it. Keep the API key only in the service's secret environment variables; never add it to GitHub or frontend code.
 
 Free Render web services can spin down after inactivity. The first request after a pause can take longer while a service starts.
 
@@ -132,6 +129,7 @@ backend/       FastAPI schemas, comparison service, fixtures, tests, Dockerfile
 frontend/      React interface, speech adapters, parser, tests, Nginx container
 docs/          Architecture, limitations, manual testing, and demo script
 compose.yaml   Local two-service runtime
+Dockerfile     Single-service production image for Render
 render.yaml    Render Blueprint
 ```
 
