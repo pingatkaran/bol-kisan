@@ -14,7 +14,12 @@ import httpx
 from fastapi import HTTPException
 
 from app.core.config import Settings
-from app.schemas.comparison import OfficialMandiPrice, OfficialMandiPriceResponse
+from app.schemas.comparison import (
+    LiveCatalogResponse,
+    LiveMarketSummary,
+    OfficialMandiPrice,
+    OfficialMandiPriceResponse,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -36,7 +41,7 @@ MARKET_KEY_ALIASES = {
 
 _market_cache: dict[tuple[str, str, str], tuple[float, list[OfficialMandiPrice], bool]] = {}
 _market_cache_lock = asyncio.Lock()
-_snapshot_cache: dict[tuple[str, str], tuple[float, list[OfficialMandiPrice]]] = {}
+_snapshot_cache: dict[tuple[str, str], tuple[float, list[OfficialMandiPrice], str | None]] = {}
 _snapshot_cache_lock = asyncio.Lock()
 _waf_blocked_until: float = 0.0
 _gcp_token_cache: tuple[float, str] | None = None
@@ -155,11 +160,13 @@ async def _fetch_all_pages(
             "format": "json",
             "limit": PAGE_SIZE,
             "offset": offset,
+        }
+        if state.strip():
             # data.gov.in exposes the State field as a keyword field; the
             # `.keyword` filter avoids a broad/empty query on this resource.
-            "filters[state.keyword]": state,
-            "filters[commodity]": commodity,
-        }
+            params["filters[state.keyword]"] = state.strip()
+        if commodity.strip():
+            params["filters[commodity]"] = commodity.strip()
         response = await client.get(
             url,
             params=params,
@@ -234,6 +241,74 @@ async def _get_gcp_access_token(client: httpx.AsyncClient) -> str | None:
     return None
 
 
+async def _load_snapshot_bundle(
+    *,
+    settings: Settings,
+    client: httpx.AsyncClient | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> tuple[list[OfficialMandiPrice], str | None]:
+    """Load and cache the full synced official AGMARKNET snapshot plus its synced_at timestamp."""
+    snapshot_url = settings.official_snapshot_url.strip()
+    snapshot_path = settings.official_snapshot_path.strip()
+    if not snapshot_url and not snapshot_path:
+        return [], None
+
+    cache_key = (snapshot_url, snapshot_path)
+    use_cache = transport is None and settings.market_data_ttl_seconds > 0
+    if use_cache:
+        now = monotonic()
+        cached = _snapshot_cache.get(cache_key)
+        if cached and now < cached[0]:
+            return cached[1], cached[2]
+
+    async with _snapshot_cache_lock:
+        now = monotonic()
+        cached = _snapshot_cache.get(cache_key) if use_cache else None
+        if cached and now < cached[0]:
+            return cached[1], cached[2]
+
+        raw_records: list[dict[str, Any]] = []
+        synced_at: str | None = None
+        if snapshot_url:
+            try:
+                async with _resolve_client(settings, client, transport) as active_client:
+                    headers = {"Accept": "application/json"}
+                    if snapshot_url.startswith("https://storage.googleapis.com/") and os.environ.get("K_SERVICE"):
+                        token = await _get_gcp_access_token(active_client)
+                        if token:
+                            headers["Authorization"] = f"Bearer {token}"
+                    response = await active_client.get(
+                        snapshot_url,
+                        headers=headers,
+                        timeout=settings.request_timeout_seconds,
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
+                    if isinstance(payload, dict) and isinstance(payload.get("records"), list):
+                        raw_records = payload["records"]
+                        raw_synced = payload.get("synced_at")
+                        synced_at = raw_synced if isinstance(raw_synced, str) else None
+            except (httpx.HTTPError, ValueError) as error:
+                logger.warning("Official snapshot URL load failed (%s)", type(error).__name__)
+
+        if not raw_records and snapshot_path:
+            path = Path(snapshot_path)
+            if path.is_file():
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(payload, dict) and isinstance(payload.get("records"), list):
+                        raw_records = payload["records"]
+                        raw_synced = payload.get("synced_at")
+                        synced_at = raw_synced if isinstance(raw_synced, str) else None
+                except (OSError, ValueError) as error:
+                    logger.warning("Official snapshot file load failed (%s)", type(error).__name__)
+
+        all_records = normalize_records(raw_records)
+        if use_cache and all_records:
+            _snapshot_cache[cache_key] = (monotonic() + settings.market_data_ttl_seconds, all_records, synced_at)
+        return all_records, synced_at
+
+
 async def load_snapshot_records(
     *,
     settings: Settings,
@@ -242,69 +317,15 @@ async def load_snapshot_records(
     client: httpx.AsyncClient | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[OfficialMandiPrice]:
-    """Load synced AGMARKNET records from GCS/HTTP snapshot URL or local snapshot file."""
-    snapshot_url = settings.official_snapshot_url.strip()
-    snapshot_path = settings.official_snapshot_path.strip()
-    if not snapshot_url and not snapshot_path:
-        return []
-
-    cache_key = (snapshot_url, snapshot_path)
-    use_cache = transport is None and settings.market_data_ttl_seconds > 0
-    all_records: list[OfficialMandiPrice] | None = None
-    if use_cache:
-        now = monotonic()
-        cached = _snapshot_cache.get(cache_key)
-        if cached and now < cached[0]:
-            all_records = cached[1]
-
-    if all_records is None:
-        async with _snapshot_cache_lock:
-            now = monotonic()
-            cached = _snapshot_cache.get(cache_key) if use_cache else None
-            if cached and now < cached[0]:
-                all_records = cached[1]
-            else:
-                raw_records: list[dict[str, Any]] = []
-                if snapshot_url:
-                    try:
-                        async with _resolve_client(settings, client, transport) as active_client:
-                            headers = {"Accept": "application/json"}
-                            if snapshot_url.startswith("https://storage.googleapis.com/") and os.environ.get("K_SERVICE"):
-                                token = await _get_gcp_access_token(active_client)
-                                if token:
-                                    headers["Authorization"] = f"Bearer {token}"
-                            response = await active_client.get(
-                                snapshot_url,
-                                headers=headers,
-                                timeout=settings.request_timeout_seconds,
-                            )
-                            response.raise_for_status()
-                            payload = response.json()
-                            if isinstance(payload, dict) and isinstance(payload.get("records"), list):
-                                raw_records = payload["records"]
-                    except (httpx.HTTPError, ValueError) as error:
-                        logger.warning("Official snapshot URL load failed (%s)", type(error).__name__)
-
-                if not raw_records and snapshot_path:
-                    path = Path(snapshot_path)
-                    if path.is_file():
-                        try:
-                            payload = json.loads(path.read_text(encoding="utf-8"))
-                            if isinstance(payload, dict) and isinstance(payload.get("records"), list):
-                                raw_records = payload["records"]
-                        except (OSError, ValueError) as error:
-                            logger.warning("Official snapshot file load failed (%s)", type(error).__name__)
-
-                all_records = normalize_records(raw_records)
-                if use_cache and all_records:
-                    _snapshot_cache[cache_key] = (monotonic() + settings.market_data_ttl_seconds, all_records)
-
+    """Load synced AGMARKNET records filtered optionally by state and/or commodity."""
+    all_records, _ = await _load_snapshot_bundle(settings=settings, client=client, transport=transport)
     state_key = state.casefold().strip()
     commodity_key = commodity.casefold().strip()
     return [
         item
         for item in all_records
-        if item.state.casefold() == state_key and item.commodity.casefold() == commodity_key
+        if (not state_key or item.state.casefold() == state_key)
+        and (not commodity_key or item.commodity.casefold() == commodity_key)
     ]
 
 
@@ -466,3 +487,63 @@ def market_key(value: str) -> str:
             normalized = normalized[len(prefix) :]
     canonical = normalized.removesuffix(" market").removesuffix(" apmc").strip()
     return MARKET_KEY_ALIASES.get(canonical, canonical)
+
+
+async def get_live_catalog(
+    *,
+    settings: Settings,
+    client: httpx.AsyncClient | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> LiveCatalogResponse:
+    """Return all active Indian states, commodities, and markets from recent official data."""
+    if not settings.official_mandi_data_configured:
+        raise HTTPException(status_code=503, detail="Official mandi data is not configured")
+
+    records, synced_at = await _load_snapshot_bundle(settings=settings, client=client, transport=transport)
+    if not records and settings.data_gov_in_api_key:
+        response = await fetch_official_mandi_prices(
+            settings=settings,
+            state="",
+            commodity="",
+            markets=[],
+            client=client,
+            transport=transport,
+        )
+        records = response.records
+
+    today_ist = datetime.now(IST_ZONE).date()
+    fresh_records = [r for r in records if (today_ist - r.arrival_date).days <= FRESHNESS_MAX_DAYS]
+    if not fresh_records:
+        fresh_records = list(records)
+
+    crops = sorted({r.commodity for r in fresh_records if r.commodity})
+    crop_to_idx = {name: idx for idx, name in enumerate(crops)}
+    states = sorted({r.state for r in fresh_records if r.state})
+    latest = max((r.arrival_date for r in fresh_records), default=None)
+
+    grouped: dict[tuple[str, str], tuple[str, str, str, set[int]]] = {}
+    for item in fresh_records:
+        identity = (item.state.casefold(), market_key(item.market))
+        entry = grouped.get(identity)
+        idx = crop_to_idx.get(item.commodity)
+        if entry is None:
+            grouped[identity] = (item.market, item.district, item.state, {idx} if idx is not None else set())
+        elif idx is not None:
+            entry[3].add(idx)
+
+    markets = [
+        LiveMarketSummary(
+            market=market,
+            district=district,
+            state=state,
+            crop_indices=sorted(indices),
+        )
+        for market, district, state, indices in sorted(grouped.values(), key=lambda row: (row[2], row[0]))
+    ]
+    return LiveCatalogResponse(
+        synced_at=synced_at,
+        latest_arrival_date=latest,
+        states=states,
+        crops=crops,
+        markets=markets,
+    )

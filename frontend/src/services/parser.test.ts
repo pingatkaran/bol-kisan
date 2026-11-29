@@ -139,4 +139,29 @@ describe("sample phrase parser", () => {
     expect(result.mandi_a_id).toBe("akola");
     expect(result.mandi_b_id).toBe("");
   });
+
+  it("extracts All-India crops and cross-state markets from live catalog", () => {
+    const liveCatalog = {
+      states: ["Gujarat", "Madhya Pradesh"],
+      crops: ["Wheat", "Potato"],
+      markets: [
+        { market: "Indore APMC", district: "Indore", state: "Madhya Pradesh", crop_indices: [0, 1] },
+        { market: "Gondal APMC", district: "Rajkot", state: "Gujarat", crop_indices: [0] },
+      ],
+    };
+    const english = parseTranscript("Compare wheat 15 quintals Indore and Gondal", data, liveCatalog);
+    expect(english).toMatchObject({
+      crop_id: "Wheat",
+      quantity: "15",
+      quantity_unit: "quintal",
+      mandi_a_id: "Indore APMC (Indore, Madhya Pradesh)",
+      mandi_b_id: "Gondal APMC (Rajkot, Gujarat)",
+      state_a: "Madhya Pradesh",
+      state_b: "Gujarat",
+    });
+
+    const hindi = parseTranscript("दस क्विंटल गेहूं गोंडल और इंदौर", data, liveCatalog);
+    expect(hindi.crop_id).toBe("Wheat");
+    expect(hindi.quantity).toBe("10");
+  });
 });

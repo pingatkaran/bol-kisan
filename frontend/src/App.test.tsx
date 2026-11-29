@@ -394,4 +394,74 @@ describe("Bol Kisan flow", () => {
     await user.click(screen.getByRole("button", { name: "Yes, compare" }));
     expect(await screen.findByRole("heading", { name: "Higher estimated net at Amravati" })).toBeInTheDocument();
   });
+
+  it("supports All-India states, crops, and mandis in Live mode", async () => {
+    const user = userEvent.setup();
+    const liveCatalog = {
+      synced_at: "2026-11-29T16:40:00+00:00",
+      latest_arrival_date: "2026-11-29",
+      states: ["Gujarat", "Madhya Pradesh"],
+      crops: ["Wheat"],
+      markets: [
+        { market: "Gondal APMC", district: "Rajkot", state: "Gujarat", crop_indices: [0] },
+        { market: "Indore APMC", district: "Indore", state: "Madhya Pradesh", crop_indices: [0] },
+      ],
+    };
+    let sentBody: Record<string, unknown> | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/demo-data")) return new Response(JSON.stringify(demoData), { status: 200 });
+      if (url.endsWith("/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", optional_tts_configured: false, official_mandi_data_configured: true }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/live-catalog")) return new Response(JSON.stringify(liveCatalog), { status: 200 });
+      if (url.endsWith("/api/compare")) {
+        sentBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            ...comparison,
+            data_status: "official_daily",
+            dataset_version: "AGMARKNET/2026-11-29",
+            prepared_at: "2026-11-29",
+            crop: { id: "Wheat", labels: { en: "Wheat", hi: "Wheat", mr: "Wheat" } },
+            results: [
+              { mandi_id: "Gondal APMC", mandi_name: "Gondal APMC (Gujarat)", price_per_quintal_inr: 2650, gross_proceeds_inr: 26500, transport_cost_per_lot_inr: 0, estimated_net_proceeds_inr: 26500 },
+              { mandi_id: "Indore APMC", mandi_name: "Indore APMC (Madhya Pradesh)", price_per_quintal_inr: 2900, gross_proceeds_inr: 29000, transport_cost_per_lot_inr: 0, estimated_net_proceeds_inr: 29000 },
+            ],
+            recommended_mandi_id: "Indore APMC",
+            net_difference_inr: 2500,
+            latest_arrival_date: "2026-11-29",
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(null, { status: 404 });
+    }));
+
+    render(<App />);
+    const modeSelect = await screen.findByLabelText("Data mode");
+    await waitFor(() => expect((screen.getByRole("option", { name: "Live daily prices" }) as HTMLOptionElement).disabled).toBe(false));
+    await user.selectOptions(modeSelect, "live");
+    await user.click(screen.getByRole("button", { name: "Enter details" }));
+    expect(screen.getByLabelText("State")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Crop"), "Wheat");
+    await user.type(screen.getByLabelText("Quantity"), "10");
+    await user.type(screen.getByLabelText("First mandi"), "Gondal APMC (Rajkot, Gujarat)");
+    await user.type(screen.getByLabelText("Second mandi"), "Indore APMC (Indore, Madhya Pradesh)");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "Yes, compare" }));
+
+    expect(await screen.findByRole("heading", { name: "Higher estimated net at Indore APMC (Madhya Pradesh)" })).toBeInTheDocument();
+    expect(screen.getAllByText("Not entered").length).toBe(2);
+    expect(sentBody).toMatchObject({
+      crop_id: "Wheat",
+      mandi_a_id: "Gondal APMC",
+      state_a: "Gujarat",
+      mandi_b_id: "Indore APMC",
+      state_b: "Madhya Pradesh",
+    });
+  });
 });

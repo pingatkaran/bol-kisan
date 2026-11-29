@@ -10,17 +10,23 @@ DataMode = Literal["demo", "live"]
 
 
 class CompareRequest(BaseModel):
-    crop_id: str = Field(min_length=1, max_length=50)
+    crop_id: str = Field(min_length=1, max_length=120)
     quantity: Decimal = Field(gt=0, le=100000)
     quantity_unit: QuantityUnit
-    mandi_a_id: str = Field(min_length=1, max_length=50)
-    mandi_b_id: str = Field(min_length=1, max_length=50)
+    mandi_a_id: str = Field(min_length=1, max_length=160)
+    mandi_b_id: str = Field(min_length=1, max_length=160)
+    state_a: str | None = Field(default=None, max_length=80)
+    state_b: str | None = Field(default=None, max_length=80)
+    transport_a_inr: int | None = Field(default=None, ge=0, le=500000)
+    transport_b_inr: int | None = Field(default=None, ge=0, le=500000)
     confirmed_by_user: Literal[True]
     data_mode: DataMode = "demo"
 
     @model_validator(mode="after")
     def mandis_must_differ(self) -> "CompareRequest":
-        if self.mandi_a_id == self.mandi_b_id:
+        first = ((self.state_a or "").strip().casefold(), self.mandi_a_id.strip().casefold())
+        second = ((self.state_b or "").strip().casefold(), self.mandi_b_id.strip().casefold())
+        if first == second:
             raise ValueError("Choose two different mandis")
         return self
 
@@ -129,3 +135,18 @@ class OfficialMandiPriceResponse(BaseModel):
     stale: bool
     records: list[OfficialMandiPrice]
     available_markets: list[str] = Field(default_factory=list)
+
+
+class LiveMarketSummary(BaseModel):
+    market: str
+    district: str
+    state: str
+    crop_indices: list[int]
+
+
+class LiveCatalogResponse(BaseModel):
+    synced_at: str | None = None
+    latest_arrival_date: date | None = None
+    states: list[str]
+    crops: list[str]
+    markets: list[LiveMarketSummary]

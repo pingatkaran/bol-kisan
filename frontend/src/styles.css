@@ -86,6 +86,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .form-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px 16px; }
 .form-grid label { grid-column: span 2; display: grid; gap: 6px; color: var(--green-900); font-weight: 700; font-size: .95rem; }
 .form-grid label:nth-child(4), .form-grid label:nth-child(5) { grid-column: span 3; }
+.form-grid.live-grid { grid-template-columns: repeat(12, 1fr); }
+.form-grid.live-grid .span-2 { grid-column: span 2; }
+.form-grid.live-grid .span-3 { grid-column: span 3; }
+.form-grid.live-grid .span-4 { grid-column: span 4; }
+.form-grid.live-grid .span-6 { grid-column: span 6; }
 .form-grid input, .form-grid select { width: 100%; min-height: 46px; border: 1px solid #98a198; border-radius: 10px; padding: 8px 12px; color: #172b20; background: #fff; }
 .single-field { max-width: 520px; margin: 0 auto; display: grid; gap: 8px; color: var(--green-900); font-weight: 700; }
 .single-field input, .single-field select { width: 100%; min-height: 50px; border: 1px solid #98a198; border-radius: 10px; padding: 8px 12px; color: #172b20; background: #fff; }
@@ -106,7 +111,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 
 .result-panel { max-width: 980px; }
 .result-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
-.result-header h1 { max-width: 700px; margin: 4px 0 6px; font-family: Georgia, "Noto Serif Devanagari", serif; font-size: clamp(1.55rem, min(3.4vw, 4.2vh), 2.55rem); font-weight: 400; line-height: 1.06; color: var(--green-900); }
+.result-header h1 { max-width: 720px; margin: 4px 0 6px; font-family: Georgia, "Noto Serif Devanagari", serif; font-size: clamp(1.35rem, min(3vw, 3.8vh), 2.35rem); font-weight: 400; line-height: 1.06; color: var(--green-900); }
 .difference-line { margin: 0; font-size: 1rem; }
 .demo-stamp { flex: 0 0 auto; padding: 5px 9px; border: 2px solid var(--orange); border-radius: 6px; color: var(--orange); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; transform: rotate(2deg); }
 .result-context { margin: 6px 0 8px; display: flex; gap: 10px; align-items: center; }
@@ -147,8 +152,8 @@ footer p { margin: 0; }
   .welcome-actions { grid-column: 1; }
   .welcome-actions .button { width: 100%; }
   .flow-panel, .result-panel, .status-card { padding: 18px 14px; border-radius: 18px; }
-  .form-grid, .market-grid { grid-template-columns: 1fr; gap: 10px; }
-  .form-grid label, .form-grid label:nth-child(4), .form-grid label:nth-child(5) { grid-column: auto; }
+  .form-grid, .form-grid.live-grid, .market-grid { grid-template-columns: 1fr; gap: 10px; }
+  .form-grid label, .form-grid.live-grid label, .form-grid label:nth-child(4), .form-grid label:nth-child(5), .form-grid.live-grid .span-2, .form-grid.live-grid .span-3, .form-grid.live-grid .span-4, .form-grid.live-grid .span-6 { grid-column: auto; }
   .flow-actions .button, .confirmation-actions .button, .result-actions .button { flex: 1 1 100%; }
   .result-header { display: block; }
   .demo-stamp { display: inline-block; margin-top: 8px; }

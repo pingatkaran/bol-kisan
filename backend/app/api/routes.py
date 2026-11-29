@@ -8,12 +8,13 @@ from app.core.config import Settings, get_settings
 from app.schemas.comparison import (
     CompareRequest,
     CompareResponse,
+    LiveCatalogResponse,
     OfficialMandiPriceResponse,
     TTSRequest,
     VoiceCatalogResponse,
 )
 from app.services.comparison import compare_live_mandis, compare_mandis, load_demo_data
-from app.services.market_data import fetch_official_mandi_prices
+from app.services.market_data import fetch_official_mandi_prices, get_live_catalog
 
 
 router = APIRouter(prefix="/api")
@@ -102,9 +103,17 @@ async def indian_voices(
     )
 
 
+@router.get("/live-catalog", response_model=LiveCatalogResponse)
+async def live_catalog(
+    settings: Settings = Depends(get_settings),
+    http_client: httpx.AsyncClient | None = Depends(get_http_client),
+) -> LiveCatalogResponse:
+    return await get_live_catalog(settings=settings, client=http_client)
+
+
 @router.get("/market-prices", response_model=OfficialMandiPriceResponse)
 async def official_market_prices(
-    state: str = Query(min_length=2, max_length=80),
+    state: str = Query(default="", max_length=80),
     commodity: str = Query(min_length=2, max_length=80),
     market: list[str] = Query(default=[]),
     _: None = Depends(enforce_rate_limit),

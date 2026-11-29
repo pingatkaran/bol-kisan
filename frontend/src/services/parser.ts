@@ -1,4 +1,4 @@
-import type { DemoData, DraftRequest } from "../types";
+import type { DemoData, DraftRequest, LiveCatalogResponse } from "../types";
 
 const numberWords: Array<[string, number]> = [
   ["twenty five", 25],
@@ -117,14 +117,120 @@ function findEarliestAliasIndex(text: string, aliases: string[]): number {
   return earliest;
 }
 
-export function parseTranscript(transcript: string, data: DemoData): DraftRequest {
-  const normalized = normalizeTranscript(transcript);
-  const crop = data.crops.find((item) => findEarliestAliasIndex(normalized, item.aliases) !== -1);
+const LIVE_CROP_ALIASES: Array<[string, string[]]> = [
+  ["Onion", ["onion", "प्याज", "प्याज़", "कांदा", "कांद्या", "kanda"]],
+  ["Tomato", ["tomato", "टमाटर", "टोमॅटो", "tamatar"]],
+  ["Cotton", ["cotton", "कपास", "कापूस", "kapas"]],
+  ["Wheat", ["wheat", "गेहूं", "गेहूँ", "गहू", "gehu", "gahu"]],
+  ["Potato", ["potato", "आलू", "बटाटा", "batata", "aloo"]],
+  ["Soyabean", ["soyabean", "soybean", "सोयाबीन"]],
+  ["Paddy(Dhan)(Common)", ["paddy", "धान", "भात", "rice", "चावल", "तांदूळ"]],
+  ["Rice", ["rice", "चावल", "तांदूळ"]],
+  ["Maize", ["maize", "corn", "मक्का", "मका"]],
+  ["Mustard", ["mustard", "सरसों", "मोहरी"]],
+  ["Bengal Gram(Gram)(Whole)", ["gram", "chana", "चना", "हरभरा"]],
+  ["Banana", ["banana", "केला", "केळी"]],
+  ["Apple", ["apple", "सेब", "सफरचंद"]],
+];
 
-  const matchedMandis = data.mandis
-    .map((item) => ({ id: item.id, index: findEarliestAliasIndex(normalized, item.aliases) }))
-    .filter((entry) => entry.index !== -1)
-    .sort((a, b) => a.index - b.index);
+function stripMarketAffixes(value: string): string {
+  return value
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\b(apmc|market|committee|sub yard|frui|veg|krishi|mandi)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function parseTranscript(
+  transcript: string,
+  data: DemoData,
+  liveCatalog?: LiveCatalogResponse | null,
+): DraftRequest {
+  const normalized = normalizeTranscript(transcript);
+  const demoCrop = data.crops.find((item) => findEarliestAliasIndex(normalized, item.aliases) !== -1);
+
+  let resolvedCropId = demoCrop?.id ?? "";
+  if (liveCatalog && liveCatalog.crops.length > 0) {
+    if (demoCrop) {
+      const exactLive = liveCatalog.crops.find((c) => c.toLowerCase() === demoCrop.labels.en.toLowerCase());
+      resolvedCropId = exactLive ?? demoCrop.labels.en;
+    } else {
+      let bestIdx = -1;
+      for (const [targetName, aliases] of LIVE_CROP_ALIASES) {
+        if (!liveCatalog.crops.includes(targetName)) continue;
+        const pos = findEarliestAliasIndex(normalized, aliases);
+        if (pos !== -1 && (bestIdx === -1 || pos < bestIdx)) {
+          bestIdx = pos;
+          resolvedCropId = targetName;
+        }
+      }
+      if (!resolvedCropId) {
+        for (const cropName of liveCatalog.crops) {
+          const base = cropName.split("(")[0].trim().toLowerCase();
+          if (base.length < 3) continue;
+          const pos = findTermIndex(normalized, base);
+          if (pos !== -1 && (bestIdx === -1 || pos < bestIdx)) {
+            bestIdx = pos;
+            resolvedCropId = cropName;
+          }
+        }
+      }
+    }
+  }
+
+  let matchedMandiA = "";
+  let matchedMandiB = "";
+  let matchedStateA: string | undefined;
+  let matchedStateB: string | undefined;
+
+  if (liveCatalog && liveCatalog.markets.length > 0) {
+    const liveMatches: Array<{ value: string; state: string; index: number }> = [];
+    const seenMarkets = new Set<string>();
+    for (const demoMandi of data.mandis) {
+      const pos = findEarliestAliasIndex(normalized, demoMandi.aliases);
+      if (pos !== -1) {
+        const hit = liveCatalog.markets.find(
+          (m) => stripMarketAffixes(m.market).toLowerCase() === demoMandi.labels.en.toLowerCase()
+            || m.district.toLowerCase() === demoMandi.labels.en.toLowerCase(),
+        );
+        if (hit) {
+          const formatted = `${hit.market} (${hit.district}, ${hit.state})`;
+          if (!seenMarkets.has(formatted)) {
+            seenMarkets.add(formatted);
+            liveMatches.push({ value: formatted, state: hit.state, index: pos });
+          }
+        }
+      }
+    }
+    for (const item of liveCatalog.markets) {
+      const root = stripMarketAffixes(item.market);
+      const candidates = [item.market, root, item.district].filter((term) => term.length >= 4);
+      const pos = findEarliestAliasIndex(normalized, candidates);
+      if (pos !== -1) {
+        const formatted = `${item.market} (${item.district}, ${item.state})`;
+        if (!seenMarkets.has(formatted)) {
+          seenMarkets.add(formatted);
+          liveMatches.push({ value: formatted, state: item.state, index: pos });
+        }
+      }
+    }
+    liveMatches.sort((a, b) => a.index - b.index);
+    if (liveMatches[0]) {
+      matchedMandiA = liveMatches[0].value;
+      matchedStateA = liveMatches[0].state;
+    }
+    if (liveMatches[1]) {
+      matchedMandiB = liveMatches[1].value;
+      matchedStateB = liveMatches[1].state;
+    }
+  } else {
+    const matchedMandis = data.mandis
+      .map((item) => ({ id: item.id, index: findEarliestAliasIndex(normalized, item.aliases) }))
+      .filter((entry) => entry.index !== -1)
+      .sort((a, b) => a.index - b.index);
+    matchedMandiA = matchedMandis[0]?.id ?? "";
+    matchedMandiB = matchedMandis[1]?.id ?? "";
+  }
 
   const numericMatch = /(?:^|[^\p{L}\p{N}])(\d+(?:\.\d+)?)(?=$|[^\p{L}\p{N}])/u.exec(normalized);
   const wordNumber = numberWords.find(([word]) => findTermIndex(normalized, word) !== -1)?.[1];
@@ -150,12 +256,14 @@ export function parseTranscript(transcript: string, data: DemoData): DraftReques
   const quantityUnit = mentionsKg && !mentionsQuintal ? "kg" : "quintal";
 
   return {
-    crop_id: crop?.id ?? "",
+    crop_id: resolvedCropId,
     quantity,
     quantity_unit: quantityUnit,
     quantity_unit_confirmed: mentionsKg || mentionsQuintal,
-    mandi_a_id: matchedMandis[0]?.id ?? "",
-    mandi_b_id: matchedMandis[1]?.id ?? "",
+    mandi_a_id: matchedMandiA,
+    mandi_b_id: matchedMandiB,
+    state_a: matchedStateA,
+    state_b: matchedStateB,
     transcript,
   };
 }

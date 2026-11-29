@@ -1,4 +1,4 @@
-import type { CompareResponse, DataMode, DemoData, DraftRequest } from "../types";
+import type { CompareResponse, DataMode, DemoData, DraftRequest, LiveCatalogResponse } from "../types";
 
 export interface HealthResponse {
   status: "ok";
@@ -61,6 +61,16 @@ export async function getIndianVoices(signal?: AbortSignal): Promise<VoiceCatalo
   return response.json() as Promise<VoiceCatalogResponse>;
 }
 
+export async function getLiveCatalog(signal?: AbortSignal): Promise<LiveCatalogResponse | null> {
+  const response = await fetch("/api/live-catalog", { signal });
+  if (!response.ok) throw new ApiError(await parseError(response), response.status);
+  const body = (await response.json()) as Partial<LiveCatalogResponse>;
+  if (!Array.isArray(body?.markets) || !Array.isArray(body?.crops) || !Array.isArray(body?.states)) {
+    return null;
+  }
+  return body as LiveCatalogResponse;
+}
+
 export async function compareMandis(draft: DraftRequest, mode: DataMode, signal?: AbortSignal): Promise<CompareResponse> {
   const response = await fetch("/api/compare", {
     method: "POST",
@@ -71,6 +81,8 @@ export async function compareMandis(draft: DraftRequest, mode: DataMode, signal?
       quantity_unit: draft.quantity_unit,
       mandi_a_id: draft.mandi_a_id,
       mandi_b_id: draft.mandi_b_id,
+      state_a: draft.state_a || undefined,
+      state_b: draft.state_b || undefined,
       confirmed_by_user: true,
       data_mode: mode,
     }),

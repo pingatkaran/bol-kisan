@@ -402,15 +402,21 @@ def test_compare_live_rejects_unknown_mandi_missing_market_and_stale_data() -> N
         quantity=10,
         quantity_unit="quintal",
         mandi_a_id="akola",
-        mandi_b_id="nagpur",
+        mandi_b_id="unknown-mandi",
         confirmed_by_user=True,
         data_mode="live",
     )
     try:
-        asyncio.run(compare_live_mandis(bad_mandi, settings=Settings(data_gov_in_api_key="test-key")))
-        assert False, "Expected HTTPException for unknown mandi"
+        asyncio.run(
+            compare_live_mandis(
+                bad_mandi,
+                settings=Settings(data_gov_in_api_key="test-key"),
+                transport=httpx.MockTransport(handler),
+            )
+        )
+        assert False, "Expected HTTPException for unavailable All-India live mandi"
     except Exception as exc:
-        assert getattr(exc, "status_code", None) == 404
+        assert getattr(exc, "status_code", None) == 424
 
     stale_request = CompareRequest(
         crop_id="onion",
@@ -796,7 +802,7 @@ def test_snapshot_fallback_and_sync_merge(tmp_path: Path) -> None:
 
     def sync_handler(request: httpx.Request) -> httpx.Response:
         if "35985678" in str(request.url):
-            if request.url.params.get("filters[Commodity]") == "Onion" and request.url.params.get("filters[Arrival_Date]") == yesterday_str:
+            if request.url.params.get("filters[Arrival_Date]") == yesterday_str:
                 return httpx.Response(
                     200,
                     json={
@@ -927,3 +933,79 @@ def test_snapshot_fallback_and_sync_merge(tmp_path: Path) -> None:
     )
     assert len(from_url.records) == 2
     assert from_url.stale is False
+
+
+def test_all_india_live_catalog_and_cross_state_comparison(tmp_path: Path) -> None:
+    clear_market_cache()
+    today_str = date.today().strftime("%d/%m/%Y")
+    snap_file = tmp_path / "all_india.json"
+    snap_file.write_text(
+        json.dumps(
+            {
+                "synced_at": "2026-11-29T16:40:00+00:00",
+                "records": [
+                    {
+                        "state": "Gujarat",
+                        "district": "Rajkot",
+                        "market": "Gondal APMC",
+                        "commodity": "Wheat",
+                        "variety": "Lokwan",
+                        "grade": "FAQ",
+                        "arrival_date": today_str,
+                        "min_price": "2400",
+                        "max_price": "2800",
+                        "modal_price": "2650",
+                    },
+                    {
+                        "state": "Madhya Pradesh",
+                        "district": "Indore",
+                        "market": "Indore APMC",
+                        "commodity": "Wheat",
+                        "variety": "Sharbati",
+                        "grade": "FAQ",
+                        "arrival_date": today_str,
+                        "min_price": "2600",
+                        "max_price": "3100",
+                        "modal_price": "2900",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    all_india_settings = Settings(official_snapshot_path=str(snap_file))
+    app.dependency_overrides[get_settings] = lambda: all_india_settings
+    try:
+        with TestClient(app) as all_india_client:
+            catalog_res = all_india_client.get("/api/live-catalog")
+            assert catalog_res.status_code == 200
+            catalog = catalog_res.json()
+            assert catalog["states"] == ["Gujarat", "Madhya Pradesh"]
+            assert catalog["crops"] == ["Wheat"]
+            assert len(catalog["markets"]) == 2
+
+            compare_res = all_india_client.post(
+                "/api/compare",
+                json={
+                    "crop_id": "Wheat",
+                    "quantity": 10,
+                    "quantity_unit": "quintal",
+                    "mandi_a_id": "Gondal APMC",
+                    "mandi_b_id": "Indore APMC",
+                    "state_a": "Gujarat",
+                    "state_b": "Madhya Pradesh",
+                    "confirmed_by_user": True,
+                    "data_mode": "live",
+                },
+            )
+            assert compare_res.status_code == 200
+            body = compare_res.json()
+            assert body["crop"]["labels"]["en"] == "Wheat"
+            assert body["results"][0]["mandi_name"] == "Gondal APMC (Gujarat)"
+            assert body["results"][1]["mandi_name"] == "Indore APMC (Madhya Pradesh)"
+            assert body["results"][0]["transport_cost_per_lot_inr"] == 0
+            assert body["recommended_mandi_id"] == "Indore APMC"
+            assert body["net_difference_inr"] == 2500
+    finally:
+        app.dependency_overrides.clear()
+        clear_market_cache()

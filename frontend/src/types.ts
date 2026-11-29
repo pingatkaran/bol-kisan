@@ -40,6 +40,21 @@ export interface DemoData {
   mandis: Mandi[];
 }
 
+export interface LiveMarketSummary {
+  market: string;
+  district: string;
+  state: string;
+  crop_indices: number[];
+}
+
+export interface LiveCatalogResponse {
+  synced_at?: string | null;
+  latest_arrival_date?: string | null;
+  states: string[];
+  crops: string[];
+  markets: LiveMarketSummary[];
+}
+
 export interface DraftRequest {
   crop_id: string;
   quantity: string;
@@ -47,6 +62,8 @@ export interface DraftRequest {
   quantity_unit_confirmed: boolean;
   mandi_a_id: string;
   mandi_b_id: string;
+  state_a?: string;
+  state_b?: string;
   transcript: string;
 }
 

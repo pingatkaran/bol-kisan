@@ -1,4 +1,4 @@
-"""Sync official AGMARKNET daily prices into a rolling local snapshot and optionally upload to GCS."""
+"""Sync official AGMARKNET daily prices (All India by default) into a rolling snapshot and optionally upload to GCS."""
 
 import argparse
 import asyncio
@@ -12,7 +12,7 @@ if str(ROOT_BACKEND) not in sys.path:
     sys.path.insert(0, str(ROOT_BACKEND))
 
 from app.core.config import Settings
-from app.services.snapshot_sync import DEFAULT_CROPS, sync_maharashtra_snapshot
+from app.services.snapshot_sync import ROLLING_WINDOW_DAYS, sync_official_snapshot
 
 
 def main() -> int:
@@ -24,6 +24,11 @@ def main() -> int:
         help="Destination JSON snapshot file path.",
     )
     parser.add_argument(
+        "--state",
+        default="",
+        help="Optional state filter (defaults to All India).",
+    )
+    parser.add_argument(
         "--api-key",
         default="",
         help="data.gov.in API key (falls back to DATA_GOV_IN_API_KEY env/.env).",
@@ -33,20 +38,22 @@ def main() -> int:
         default="",
         help="Optional gs://bucket/object path to upload via gcloud storage cp.",
     )
-    parser.add_argument("--lookback-days", type=int, default=3, help="Recent days to backfill from historical API.")
+    parser.add_argument("--lookback-days", type=int, default=2, help="Recent days to backfill from historical API.")
+    parser.add_argument("--window-days", type=int, default=ROLLING_WINDOW_DAYS, help="Rolling window days to keep.")
     args = parser.parse_args()
 
     api_key = args.api_key.strip() or os.environ.get("DATA_GOV_IN_API_KEY", "").strip()
     settings = Settings(data_gov_in_api_key=api_key) if api_key else Settings(_env_file=ROOT_BACKEND.parent / ".env")
     payload = asyncio.run(
-        sync_maharashtra_snapshot(
+        sync_official_snapshot(
             settings=settings,
             output_path=args.output,
-            commodities=DEFAULT_CROPS,
+            state=args.state.strip() or None,
             lookback_days=args.lookback_days,
+            window_days=args.window_days,
         )
     )
-    print(f"Synced {payload['record_count']} records -> {args.output} (synced_at={payload['synced_at']})")
+    print(f"Synced {payload['record_count']} records ({payload['state']}) -> {args.output} (synced_at={payload['synced_at']})")
 
     if args.upload_gcs:
         subprocess.run(["gcloud", "storage", "cp", str(args.output), args.upload_gcs], check=True)

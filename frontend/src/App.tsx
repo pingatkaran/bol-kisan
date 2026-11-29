@@ -4,11 +4,21 @@ import { t } from "./i18n";
 import { useSpeechRecognition } from "./hooks/useSpeechRecognition";
 import type { SpeechRecognitionError } from "./hooks/useSpeechRecognition";
 import { useSpeechSynthesis } from "./hooks/useSpeechSynthesis";
-import { ApiError, compareMandis, getDemoData, getHealth, getIndianVoices } from "./services/api";
+import { ApiError, compareMandis, getDemoData, getHealth, getIndianVoices, getLiveCatalog } from "./services/api";
 import type { IndianVoice } from "./services/api";
 import { parseTranscript } from "./services/parser";
 import { detectSpeechLanguage, indianSpeechLanguages, initialSpeechLanguage, uiLanguageForSpeech } from "./speechLanguages";
-import type { CompareResponse, ConversationStep, DataMode, DemoData, DraftRequest, Language, SpeechLanguage } from "./types";
+import type {
+  CompareResponse,
+  ConversationStep,
+  DataMode,
+  DemoData,
+  DraftRequest,
+  Language,
+  LiveCatalogResponse,
+  LiveMarketSummary,
+  SpeechLanguage,
+} from "./types";
 
 const emptyDraft: DraftRequest = {
   crop_id: "",
@@ -55,6 +65,51 @@ function formatMoney(amount: number, language: Language): string {
   }).format(amount);
 }
 
+function formatLiveMandiLabel(item: LiveMarketSummary): string {
+  return `${item.market} (${item.district}, ${item.state})`;
+}
+
+function resolveLiveMandi(value: string, liveCatalog: LiveCatalogResponse | null): { market: string; state?: string } {
+  const trimmed = value.trim();
+  if (!trimmed) return { market: "" };
+  if (liveCatalog) {
+    const exactFormatted = liveCatalog.markets.find((m) => formatLiveMandiLabel(m) === trimmed);
+    if (exactFormatted) return { market: exactFormatted.market, state: exactFormatted.state };
+    const exactMarket = liveCatalog.markets.find((m) => m.market.toLowerCase() === trimmed.toLowerCase());
+    if (exactMarket) return { market: exactMarket.market, state: exactMarket.state };
+  }
+  const parenMatch = /^(.+?)\s*\([^,]+,\s*([^)]+)\)$/.exec(trimmed);
+  if (parenMatch) return { market: parenMatch[1].trim(), state: parenMatch[2].trim() };
+  return { market: trimmed };
+}
+
+function resolveLiveCrop(value: string, data: DemoData | null, liveCatalog: LiveCatalogResponse | null): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const demoMatch = data?.crops.find(
+    (c) => c.id.toLowerCase() === trimmed.toLowerCase() || c.labels.en.toLowerCase() === trimmed.toLowerCase(),
+  );
+  if (liveCatalog) {
+    const targetName = demoMatch ? demoMatch.labels.en : trimmed;
+    const liveExact = liveCatalog.crops.find((c) => c.toLowerCase() === targetName.toLowerCase());
+    if (liveExact) return liveExact;
+  }
+  return demoMatch ? demoMatch.labels.en : trimmed;
+}
+
+function buildLiveSubmitDraft(draft: DraftRequest, data: DemoData | null, liveCatalog: LiveCatalogResponse | null): DraftRequest {
+  const first = resolveLiveMandi(draft.mandi_a_id, liveCatalog);
+  const second = resolveLiveMandi(draft.mandi_b_id, liveCatalog);
+  return {
+    ...draft,
+    crop_id: resolveLiveCrop(draft.crop_id, data, liveCatalog),
+    mandi_a_id: first.market,
+    state_a: first.state ?? draft.state_a,
+    mandi_b_id: second.market,
+    state_b: second.state ?? draft.state_b,
+  };
+}
+
 function App() {
   const [language, setLanguage] = useState<Language>("en");
   const [dataMode, setDataMode] = useState<DataMode>("demo");
@@ -68,6 +123,8 @@ function App() {
   const [dataError, setDataError] = useState(false);
   const [enhancedTtsConfigured, setEnhancedTtsConfigured] = useState(false);
   const [officialMandiConfigured, setOfficialMandiConfigured] = useState(false);
+  const [liveCatalog, setLiveCatalog] = useState<LiveCatalogResponse | null>(null);
+  const [liveStateFilter, setLiveStateFilter] = useState("");
   const [voices, setVoices] = useState<IndianVoice[]>([]);
   const [selectedVoiceId, setSelectedVoiceId] = useState("");
   const [clarifyField, setClarifyField] = useState<ClarificationFieldName>("crop_id");
@@ -112,12 +169,18 @@ function App() {
 
     const healthPromise = getHealth(signal).then((health) => {
       const ttsReady = Boolean(health.optional_tts_configured);
+      const mandiReady = Boolean(health.official_mandi_data_configured);
       setEnhancedTtsConfigured(ttsReady);
-      setOfficialMandiConfigured(Boolean(health.official_mandi_data_configured));
+      setOfficialMandiConfigured(mandiReady);
       if (ttsReady) {
         void getIndianVoices(signal)
           .then((catalog) => setVoices(catalog.voices))
           .catch(() => setVoices([]));
+      }
+      if (mandiReady) {
+        void getLiveCatalog(signal)
+          .then((catalog) => setLiveCatalog(catalog))
+          .catch(() => setLiveCatalog(null));
       }
     });
 
@@ -157,14 +220,14 @@ function App() {
           if (nextUiLanguage) setLanguage(nextUiLanguage);
         }
       }
-      const parsed = parseTranscript(transcript, data);
+      const parsed = parseTranscript(transcript, data, dataMode === "live" ? liveCatalog : null);
       setDraft(parsed);
       setClarifyField(nextClarificationField(parsed) ?? "crop_id");
       setMessage("");
       setValidationAttempted(false);
       setStep(draftNeedsClarification(parsed) ? "clarify" : "review");
     },
-    [data, speechSelection],
+    [data, dataMode, liveCatalog, speechSelection],
   );
 
   const recognition = useSpeechRecognition(activeSpeechLanguage, handleTranscript);
@@ -184,23 +247,71 @@ function App() {
     return Array.from(groups.entries());
   }, [voices]);
 
+  const hasLiveCatalog = Boolean(
+    liveCatalog &&
+      Array.isArray(liveCatalog.markets) &&
+      Array.isArray(liveCatalog.crops) &&
+      Array.isArray(liveCatalog.states) &&
+      liveCatalog.markets.length > 0,
+  );
+  const isLiveAllIndia = dataMode === "live" && hasLiveCatalog;
+
+  const liveCropOptions = useMemo(() => {
+    if (!hasLiveCatalog || !liveCatalog) return [];
+    if (!liveStateFilter) return liveCatalog.crops;
+    const indices = new Set<number>();
+    for (const market of liveCatalog.markets) {
+      if (market.state === liveStateFilter) {
+        for (const idx of market.crop_indices) indices.add(idx);
+      }
+    }
+    return liveCatalog.crops.filter((_, idx) => indices.has(idx));
+  }, [hasLiveCatalog, liveCatalog, liveStateFilter]);
+
+  const liveMandiOptions = useMemo(() => {
+    if (!hasLiveCatalog || !liveCatalog) return [];
+    const resolvedCrop = resolveLiveCrop(draft.crop_id, data, liveCatalog);
+    const cropIdx = resolvedCrop
+      ? liveCatalog.crops.findIndex((item) => item.toLowerCase() === resolvedCrop.toLowerCase())
+      : -1;
+    return liveCatalog.markets.filter((market) => {
+      if (liveStateFilter && market.state !== liveStateFilter) return false;
+      if (cropIdx !== -1 && !market.crop_indices.includes(cropIdx)) return false;
+      return true;
+    });
+  }, [data, draft.crop_id, hasLiveCatalog, liveCatalog, liveStateFilter]);
+
   const crop = data?.crops.find((item) => item.id === draft.crop_id);
   const mandiA = data?.mandis.find((item) => item.id === draft.mandi_a_id);
   const mandiB = data?.mandis.find((item) => item.id === draft.mandi_b_id);
+  const liveResolvedA = isLiveAllIndia ? resolveLiveMandi(draft.mandi_a_id, liveCatalog) : null;
+  const liveResolvedB = isLiveAllIndia ? resolveLiveMandi(draft.mandi_b_id, liveCatalog) : null;
+  const mandisEqual = isLiveAllIndia
+    ? Boolean(
+        liveResolvedA?.market &&
+          liveResolvedB?.market &&
+          liveResolvedA.market.toLowerCase() === liveResolvedB.market.toLowerCase() &&
+          (liveResolvedA.state ?? "").toLowerCase() === (liveResolvedB.state ?? "").toLowerCase(),
+      )
+    : Boolean(draft.mandi_a_id && draft.mandi_a_id === draft.mandi_b_id);
+
   const isDraftValid = Boolean(
-    draft.crop_id &&
+    draft.crop_id.trim() &&
       Number(draft.quantity) > 0 &&
       !exceedsMaxQuantity(draft) &&
       draft.quantity_unit_confirmed &&
-      draft.mandi_a_id &&
-      draft.mandi_b_id &&
-      draft.mandi_a_id !== draft.mandi_b_id,
+      draft.mandi_a_id.trim() &&
+      draft.mandi_b_id.trim() &&
+      !mandisEqual,
   );
 
   const confirmationText = useMemo(() => {
-    if (!crop || !mandiA || !mandiB) return "";
-    return `${copy.confirmPrefix} ${crop.labels[language]}, ${draft.quantity} ${draft.quantity_unit === "quintal" ? copy.quintal : copy.kg}, ${mandiA.labels[language]} — ${mandiB.labels[language]}.`;
-  }, [copy, crop, draft.quantity, draft.quantity_unit, language, mandiA, mandiB]);
+    const cropText = crop?.labels[language] ?? draft.crop_id.trim();
+    const mandiAText = mandiA?.labels[language] ?? draft.mandi_a_id.trim();
+    const mandiBText = mandiB?.labels[language] ?? draft.mandi_b_id.trim();
+    if (!cropText || !mandiAText || !mandiBText) return "";
+    return `${copy.confirmPrefix} ${cropText}, ${draft.quantity} ${draft.quantity_unit === "quintal" ? copy.quintal : copy.kg}, ${mandiAText} — ${mandiBText}.`;
+  }, [copy, crop, draft.crop_id, draft.mandi_a_id, draft.mandi_b_id, draft.quantity, draft.quantity_unit, language, mandiA, mandiB]);
 
   const spokenResult = useMemo(
     () => (result ? buildSpokenResult(result, data, language, copy) : ""),
@@ -232,9 +343,56 @@ function App() {
     if (mappedUi) setLanguage(mappedUi);
   }
 
+  function changeDataMode(nextMode: DataMode) {
+    setDataMode(nextMode);
+    setLiveStateFilter("");
+    setMessage("");
+    setValidationAttempted(false);
+    if (nextMode === "demo" && data) {
+      const validDemoCrop = data.crops.some((c) => c.id === draft.crop_id);
+      const validDemoA = data.mandis.some((m) => m.id === draft.mandi_a_id);
+      const validDemoB = data.mandis.some((m) => m.id === draft.mandi_b_id);
+      if (!validDemoCrop || !validDemoA || !validDemoB) {
+        setDraft(emptyDraft);
+        if (step === "confirm" || step === "error" || step === "result") setStep("review");
+      }
+    }
+  }
+
   function useSample() {
     if (!data) return;
     recognition.stop();
+    if (isLiveAllIndia && liveCatalog) {
+      setLiveStateFilter("");
+      const preferredCrop = liveCatalog.crops.find((c) => c.toLowerCase() === "onion") ?? liveCatalog.crops[0] ?? "Onion";
+      const cropIdx = liveCatalog.crops.indexOf(preferredCrop);
+      const pool = cropIdx !== -1
+        ? liveCatalog.markets.filter((m) => m.crop_indices.includes(cropIdx))
+        : liveCatalog.markets;
+      const akola = pool.find((m) => m.state === "Maharashtra" && m.market.toLowerCase().includes("akola"));
+      const amravati = pool.find(
+        (m) => m.state === "Maharashtra" && (m.market.toLowerCase().includes("amravati") || m.market.toLowerCase().includes("amrawati") || m.market.toLowerCase().includes("amarawati")),
+      );
+      const firstMarket = akola ?? pool[0];
+      const secondMarket = amravati ?? pool.find((m) => m !== firstMarket) ?? pool[1];
+      if (firstMarket && secondMarket) {
+        setDraft({
+          crop_id: preferredCrop,
+          quantity: "10",
+          quantity_unit: "quintal",
+          quantity_unit_confirmed: true,
+          mandi_a_id: formatLiveMandiLabel(firstMarket),
+          mandi_b_id: formatLiveMandiLabel(secondMarket),
+          state_a: firstMarket.state,
+          state_b: secondMarket.state,
+          transcript: "",
+        });
+        setMessage("");
+        setValidationAttempted(false);
+        setStep("review");
+        return;
+      }
+    }
     const hasAmravati = data.mandis.some((item) => item.id === "amravati");
     handleTranscript(dataMode === "live" && hasAmravati ? liveSamples[language] : samples[language]);
   }
@@ -283,7 +441,8 @@ function App() {
     setStep("loading");
     setMessage("");
     try {
-      const response = await compareMandis(draft, modeToUse, controller.signal);
+      const payloadDraft = modeToUse === "live" ? buildLiveSubmitDraft(draft, data, liveCatalog) : draft;
+      const response = await compareMandis(payloadDraft, modeToUse, controller.signal);
       if (session !== requestSession.current) return;
       setResult(response);
       setStep("result");
@@ -334,7 +493,7 @@ function App() {
   }
 
   const quantityInvalid = validationAttempted && (Number(draft.quantity) <= 0 || exceedsMaxQuantity(draft));
-  const mandiBInvalid = validationAttempted && (!draft.mandi_b_id || draft.mandi_a_id === draft.mandi_b_id);
+  const mandiBInvalid = validationAttempted && (!draft.mandi_b_id.trim() || mandisEqual);
 
   return (
     <div className="app-shell" lang={locales[language]}>
@@ -354,7 +513,7 @@ function App() {
         <div className="header-controls">
           <label className="mode-control">
             <span>{copy.dataMode}</span>
-            <select value={dataMode} onChange={(event) => setDataMode(event.target.value as DataMode)}>
+            <select value={dataMode} onChange={(event) => changeDataMode(event.target.value as DataMode)}>
               <option value="demo">{copy.demoMode}</option>
               <option value="live" disabled={!officialMandiConfigured}>
                 {officialMandiConfigured ? copy.liveMode : copy.liveModeUnavailable}
@@ -447,7 +606,11 @@ function App() {
               <span className="step-number">1</span>
               <div>
                 <h1 id="review-heading" data-step-heading tabIndex={-1}>{copy.reviewTitle}</h1>
-                <p>{copy.reviewHelp}</p>
+                <p>
+                  {isLiveAllIndia && liveCatalog
+                    ? `${copy.liveHelp} (${liveCatalog.states.length} · ${liveCatalog.crops.length} · ${liveCatalog.markets.length})`
+                    : copy.reviewHelp}
+                </p>
               </div>
             </div>
 
@@ -459,85 +622,193 @@ function App() {
             )}
 
             <form noValidate aria-labelledby="review-heading" onSubmit={reviewDraft}>
-              <div className="form-grid">
-                <label htmlFor="crop_id">
-                  <span>{copy.crop}</span>
-                  <select
-                    id="crop_id"
-                    name="crop_id"
-                    required
-                    aria-invalid={validationAttempted && !draft.crop_id ? "true" : "false"}
-                    aria-describedby={validationAttempted && !draft.crop_id ? "review-error" : undefined}
-                    value={draft.crop_id}
-                    onChange={(event) => updateDraft("crop_id", event.target.value)}
-                  >
-                    <option value="">—</option>
-                    {data.crops.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
-                  </select>
-                </label>
-                <label htmlFor="quantity">
-                  <span>{copy.quantity}</span>
-                  <input
-                    id="quantity"
-                    name="quantity"
-                    required
-                    aria-invalid={quantityInvalid ? "true" : "false"}
-                    aria-describedby={quantityInvalid ? "review-error" : undefined}
-                    type="number"
-                    inputMode="decimal"
-                    min="0.01"
-                    max={draft.quantity_unit === "kg" ? "100000" : "1000"}
-                    step="0.01"
-                    value={draft.quantity}
-                    onChange={(event) => updateDraft("quantity", event.target.value)}
-                  />
-                </label>
-                <label htmlFor="quantity_unit">
-                  <span>{copy.unit}</span>
-                  <select
-                    id="quantity_unit"
-                    name="quantity_unit"
-                    required
-                    aria-invalid={validationAttempted && !draft.quantity_unit_confirmed ? "true" : "false"}
-                    aria-describedby={validationAttempted && !draft.quantity_unit_confirmed ? "review-error" : undefined}
-                    value={draft.quantity_unit}
-                    onChange={(event) => updateDraft("quantity_unit", event.target.value)}
-                  >
-                    <option value="quintal">{copy.quintal}</option>
-                    <option value="kg">{copy.kg}</option>
-                  </select>
-                </label>
-                <label htmlFor="mandi_a_id">
-                  <span>{copy.firstMandi}</span>
-                  <select
-                    id="mandi_a_id"
-                    name="mandi_a_id"
-                    required
-                    aria-invalid={validationAttempted && !draft.mandi_a_id ? "true" : "false"}
-                    aria-describedby={validationAttempted && !draft.mandi_a_id ? "review-error" : undefined}
-                    value={draft.mandi_a_id}
-                    onChange={(event) => updateDraft("mandi_a_id", event.target.value)}
-                  >
-                    <option value="">—</option>
-                    {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
-                  </select>
-                </label>
-                <label htmlFor="mandi_b_id">
-                  <span>{copy.secondMandi}</span>
-                  <select
-                    id="mandi_b_id"
-                    name="mandi_b_id"
-                    required
-                    aria-invalid={mandiBInvalid ? "true" : "false"}
-                    aria-describedby={mandiBInvalid ? "review-error" : undefined}
-                    value={draft.mandi_b_id}
-                    onChange={(event) => updateDraft("mandi_b_id", event.target.value)}
-                  >
-                    <option value="">—</option>
-                    {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
-                  </select>
-                </label>
-              </div>
+              {isLiveAllIndia && liveCatalog ? (
+                <div className="form-grid live-grid">
+                  <label htmlFor="live_state" className="span-3">
+                    <span>{copy.stateFilter}</span>
+                    <select
+                      id="live_state"
+                      name="live_state"
+                      value={liveStateFilter}
+                      onChange={(event) => setLiveStateFilter(event.target.value)}
+                    >
+                      <option value="">{copy.allIndia} ({liveCatalog.states.length})</option>
+                      {liveCatalog.states.map((stateName) => (
+                        <option key={stateName} value={stateName}>{stateName}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label htmlFor="crop_id" className="span-4">
+                    <span>{copy.crop}</span>
+                    <input
+                      id="crop_id"
+                      name="crop_id"
+                      list="live-crops-list"
+                      required
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-invalid={validationAttempted && !draft.crop_id.trim() ? "true" : "false"}
+                      aria-describedby={validationAttempted && !draft.crop_id.trim() ? "review-error" : undefined}
+                      value={draft.crop_id}
+                      onChange={(event) => updateDraft("crop_id", event.target.value)}
+                    />
+                  </label>
+                  <label htmlFor="quantity" className="span-3">
+                    <span>{copy.quantity}</span>
+                    <input
+                      id="quantity"
+                      name="quantity"
+                      required
+                      aria-invalid={quantityInvalid ? "true" : "false"}
+                      aria-describedby={quantityInvalid ? "review-error" : undefined}
+                      type="number"
+                      inputMode="decimal"
+                      min="0.01"
+                      max={draft.quantity_unit === "kg" ? "100000" : "1000"}
+                      step="0.01"
+                      value={draft.quantity}
+                      onChange={(event) => updateDraft("quantity", event.target.value)}
+                    />
+                  </label>
+                  <label htmlFor="quantity_unit" className="span-2">
+                    <span>{copy.unit}</span>
+                    <select
+                      id="quantity_unit"
+                      name="quantity_unit"
+                      required
+                      aria-invalid={validationAttempted && !draft.quantity_unit_confirmed ? "true" : "false"}
+                      aria-describedby={validationAttempted && !draft.quantity_unit_confirmed ? "review-error" : undefined}
+                      value={draft.quantity_unit}
+                      onChange={(event) => updateDraft("quantity_unit", event.target.value)}
+                    >
+                      <option value="quintal">{copy.quintal}</option>
+                      <option value="kg">{copy.kg}</option>
+                    </select>
+                  </label>
+                  <label htmlFor="mandi_a_id" className="span-6">
+                    <span>{copy.firstMandi}</span>
+                    <input
+                      id="mandi_a_id"
+                      name="mandi_a_id"
+                      list="live-mandis-list"
+                      required
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-invalid={validationAttempted && !draft.mandi_a_id.trim() ? "true" : "false"}
+                      aria-describedby={validationAttempted && !draft.mandi_a_id.trim() ? "review-error" : undefined}
+                      value={draft.mandi_a_id}
+                      onChange={(event) => updateDraft("mandi_a_id", event.target.value)}
+                    />
+                  </label>
+                  <label htmlFor="mandi_b_id" className="span-6">
+                    <span>{copy.secondMandi}</span>
+                    <input
+                      id="mandi_b_id"
+                      name="mandi_b_id"
+                      list="live-mandis-list"
+                      required
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-invalid={mandiBInvalid ? "true" : "false"}
+                      aria-describedby={mandiBInvalid ? "review-error" : undefined}
+                      value={draft.mandi_b_id}
+                      onChange={(event) => updateDraft("mandi_b_id", event.target.value)}
+                    />
+                  </label>
+                  <datalist id="live-crops-list">
+                    {liveCropOptions.map((cropName) => <option key={cropName} value={cropName} />)}
+                  </datalist>
+                  <datalist id="live-mandis-list">
+                    {liveMandiOptions.map((m) => {
+                      const label = formatLiveMandiLabel(m);
+                      return <option key={`${m.state}::${m.market}`} value={label} />;
+                    })}
+                  </datalist>
+                </div>
+              ) : (
+                <div className="form-grid">
+                  <label htmlFor="crop_id">
+                    <span>{copy.crop}</span>
+                    <select
+                      id="crop_id"
+                      name="crop_id"
+                      required
+                      aria-invalid={validationAttempted && !draft.crop_id ? "true" : "false"}
+                      aria-describedby={validationAttempted && !draft.crop_id ? "review-error" : undefined}
+                      value={draft.crop_id}
+                      onChange={(event) => updateDraft("crop_id", event.target.value)}
+                    >
+                      <option value="">—</option>
+                      {data.crops.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+                    </select>
+                  </label>
+                  <label htmlFor="quantity">
+                    <span>{copy.quantity}</span>
+                    <input
+                      id="quantity"
+                      name="quantity"
+                      required
+                      aria-invalid={quantityInvalid ? "true" : "false"}
+                      aria-describedby={quantityInvalid ? "review-error" : undefined}
+                      type="number"
+                      inputMode="decimal"
+                      min="0.01"
+                      max={draft.quantity_unit === "kg" ? "100000" : "1000"}
+                      step="0.01"
+                      value={draft.quantity}
+                      onChange={(event) => updateDraft("quantity", event.target.value)}
+                    />
+                  </label>
+                  <label htmlFor="quantity_unit">
+                    <span>{copy.unit}</span>
+                    <select
+                      id="quantity_unit"
+                      name="quantity_unit"
+                      required
+                      aria-invalid={validationAttempted && !draft.quantity_unit_confirmed ? "true" : "false"}
+                      aria-describedby={validationAttempted && !draft.quantity_unit_confirmed ? "review-error" : undefined}
+                      value={draft.quantity_unit}
+                      onChange={(event) => updateDraft("quantity_unit", event.target.value)}
+                    >
+                      <option value="quintal">{copy.quintal}</option>
+                      <option value="kg">{copy.kg}</option>
+                    </select>
+                  </label>
+                  <label htmlFor="mandi_a_id">
+                    <span>{copy.firstMandi}</span>
+                    <select
+                      id="mandi_a_id"
+                      name="mandi_a_id"
+                      required
+                      aria-invalid={validationAttempted && !draft.mandi_a_id ? "true" : "false"}
+                      aria-describedby={validationAttempted && !draft.mandi_a_id ? "review-error" : undefined}
+                      value={draft.mandi_a_id}
+                      onChange={(event) => updateDraft("mandi_a_id", event.target.value)}
+                    >
+                      <option value="">—</option>
+                      {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+                    </select>
+                  </label>
+                  <label htmlFor="mandi_b_id">
+                    <span>{copy.secondMandi}</span>
+                    <select
+                      id="mandi_b_id"
+                      name="mandi_b_id"
+                      required
+                      aria-invalid={mandiBInvalid ? "true" : "false"}
+                      aria-describedby={mandiBInvalid ? "review-error" : undefined}
+                      value={draft.mandi_b_id}
+                      onChange={(event) => updateDraft("mandi_b_id", event.target.value)}
+                    >
+                      <option value="">—</option>
+                      {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+                    </select>
+                  </label>
+                </div>
+              )}
 
               {message && <p id="review-error" className="inline-message" role="alert">{message}</p>}
               <div className="flow-actions">
@@ -564,7 +835,17 @@ function App() {
               </div>
             )}
             <form noValidate aria-labelledby="clarify-heading" onSubmit={continueClarification}>
-              <ClarificationField field={clarifyField} draft={draft} data={data} language={language} copy={copy} onChange={updateDraft} />
+              <ClarificationField
+                field={clarifyField}
+                draft={draft}
+                data={data}
+                language={language}
+                copy={copy}
+                liveCatalog={isLiveAllIndia ? liveCatalog : null}
+                liveCropOptions={liveCropOptions}
+                liveMandiOptions={liveMandiOptions}
+                onChange={updateDraft}
+              />
               {message && <p className="inline-message" role="alert">{message}</p>}
               <div className="flow-actions">
                 <button type="button" className="button ghost" onClick={restart}>{copy.restart}</button>
@@ -611,8 +892,16 @@ function App() {
                   type="button"
                   className="button ghost"
                   onClick={() => {
-                    setDataMode("demo");
-                    void submitComparison("demo");
+                    const validDemo =
+                      Boolean(data?.crops.some((c) => c.id === draft.crop_id)) &&
+                      Boolean(data?.mandis.some((m) => m.id === draft.mandi_a_id)) &&
+                      Boolean(data?.mandis.some((m) => m.id === draft.mandi_b_id));
+                    changeDataMode("demo");
+                    if (validDemo) {
+                      void submitComparison("demo");
+                    } else {
+                      setStep("review");
+                    }
                   }}
                 >
                   {copy.useDemoMode}
@@ -669,13 +958,17 @@ function ResultView({
   const copy = t(language);
   const isOfficial = result.data_status === "official_daily";
   const winner = data.mandis.find((item) => item.id === result.recommended_mandi_id);
+  const winnerName =
+    winner?.labels[language] ??
+    result.results.find((item) => item.mandi_id === result.recommended_mandi_id)?.mandi_name ??
+    "";
 
   return (
     <section className="result-panel" aria-live="polite">
       <div className="result-header">
         <div>
           <p className="eyebrow">{copy.resultTitle}</p>
-          <h1 data-step-heading tabIndex={-1}>{result.outcome === "tie" ? copy.tie : `${copy.higherAt} ${winner?.labels[language]}`}</h1>
+          <h1 data-step-heading tabIndex={-1}>{result.outcome === "tie" ? copy.tie : `${copy.higherAt} ${winnerName}`}</h1>
           {result.outcome !== "tie" && (
             <p className="difference-line">{copy.difference} <strong>{formatMoney(result.net_difference_inr, language)}</strong></p>
           )}
@@ -707,7 +1000,14 @@ function ResultView({
                 <div><dt>{isOfficial ? copy.livePrice : copy.price}</dt><dd>{formatMoney(market.price_per_quintal_inr, language)}</dd></div>
                 {market.variety && <div><dt>Variety</dt><dd>{market.variety}</dd></div>}
                 <div><dt>{copy.gross}</dt><dd>{formatMoney(market.gross_proceeds_inr, language)}</dd></div>
-                <div><dt>{copy.transport}</dt><dd>− {formatMoney(market.transport_cost_per_lot_inr, language)}</dd></div>
+                <div>
+                  <dt>{copy.transport}</dt>
+                  <dd>
+                    {market.transport_cost_per_lot_inr > 0
+                      ? `− ${formatMoney(market.transport_cost_per_lot_inr, language)}`
+                      : copy.transportNotIncluded}
+                  </dd>
+                </div>
                 <div className="net-row"><dt>{copy.net}</dt><dd>{formatMoney(market.estimated_net_proceeds_inr, language)}</dd></div>
               </dl>
             </article>
@@ -739,8 +1039,14 @@ function buildSpokenResult(result: CompareResponse, data: DemoData | null, langu
   const second = result.results[1];
   const firstName = data.mandis.find((item) => item.id === first.mandi_id)?.labels[language] ?? first.mandi_name;
   const secondName = data.mandis.find((item) => item.id === second.mandi_id)?.labels[language] ?? second.mandi_name;
-  const selectedCrop = data.crops.find((item) => item.id === result.crop.id)?.labels[language] ?? result.crop.labels.en;
-  const winner = data.mandis.find((item) => item.id === result.recommended_mandi_id)?.labels[language];
+  const selectedCrop =
+    data.crops.find((item) => item.id === result.crop.id)?.labels[language] ??
+    result.crop.labels[language] ??
+    result.crop.labels.en;
+  const winner =
+    data.mandis.find((item) => item.id === result.recommended_mandi_id)?.labels[language] ??
+    result.results.find((item) => item.mandi_id === result.recommended_mandi_id)?.mandi_name ??
+    "";
   const statusNotice = result.data_status === "official_daily" ? copy.liveBadge : copy.demoBadge;
 
   if (result.outcome === "tie") return `${selectedCrop}. ${copy.tie}. ${copy.reminder} ${statusNotice}.`;
@@ -799,15 +1105,47 @@ function clarificationPrompt(field: ClarificationFieldName, copy: ReturnType<typ
   return copy.clarifySecondMandi;
 }
 
-function ClarificationField({ field, draft, data, language, copy, onChange }: {
+function ClarificationField({
+  field,
+  draft,
+  data,
+  language,
+  copy,
+  liveCatalog,
+  liveCropOptions,
+  liveMandiOptions,
+  onChange,
+}: {
   field: ClarificationFieldName;
   draft: DraftRequest;
   data: DemoData;
   language: Language;
   copy: ReturnType<typeof t>;
+  liveCatalog: LiveCatalogResponse | null;
+  liveCropOptions: string[];
+  liveMandiOptions: LiveMarketSummary[];
   onChange: (field: keyof DraftRequest, value: string) => void;
 }) {
   if (field === "crop_id") {
+    if (liveCatalog) {
+      return (
+        <label className="single-field" htmlFor="clarify_crop_id">
+          <span>{copy.crop}</span>
+          <input
+            id="clarify_crop_id"
+            list="clarify-live-crops"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={draft.crop_id}
+            onChange={(event) => onChange("crop_id", event.target.value)}
+          />
+          <datalist id="clarify-live-crops">
+            {liveCropOptions.map((c) => <option key={c} value={c} />)}
+          </datalist>
+        </label>
+      );
+    }
     return (
       <label className="single-field" htmlFor="clarify_crop_id">
         <span>{copy.crop}</span>
@@ -853,6 +1191,27 @@ function ClarificationField({ field, draft, data, language, copy, onChange }: {
   }
   const mandiField = field as "mandi_a_id" | "mandi_b_id";
   const excluded = mandiField === "mandi_b_id" ? draft.mandi_a_id : draft.mandi_b_id;
+  if (liveCatalog) {
+    return (
+      <label className="single-field" htmlFor={`clarify_${mandiField}`}>
+        <span>{mandiField === "mandi_a_id" ? copy.firstMandi : copy.secondMandi}</span>
+        <input
+          id={`clarify_${mandiField}`}
+          list="clarify-live-mandis"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={draft[mandiField]}
+          onChange={(event) => onChange(mandiField, event.target.value)}
+        />
+        <datalist id="clarify-live-mandis">
+          {liveMandiOptions
+            .filter((item) => formatLiveMandiLabel(item) !== excluded)
+            .map((item) => <option key={`${item.state}::${item.market}`} value={formatLiveMandiLabel(item)} />)}
+        </datalist>
+      </label>
+    );
+  }
   return (
     <label className="single-field" htmlFor={`clarify_${mandiField}`}>
       <span>{mandiField === "mandi_a_id" ? copy.firstMandi : copy.secondMandi}</span>
