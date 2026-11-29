@@ -75,8 +75,10 @@ export function useSpeechRecognition(language: SpeechLanguage, onFinal: (transcr
     setError(null);
     const recognition = new Constructor();
     recognition.lang = language;
-    recognition.interimResults = false;
-    recognition.continuous = false;
+    // Keep the session alive through short pauses. Chrome otherwise ends a
+    // one-shot recognition session quickly in noisy/mobile environments.
+    recognition.interimResults = true;
+    recognition.continuous = true;
     let bestTranscript = "";
     let delivered = false;
     let failed = false;
