@@ -130,6 +130,35 @@ async def _fetch_all_pages(
     return normalize_records(raw_records)
 
 
+def _classify_upstream_http_error(response: httpx.Response) -> tuple[str, str]:
+    """Return a safe user detail and sanitized log metadata for upstream HTTP errors."""
+    status = response.status_code
+    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower() or "unknown"
+    server_tag = (response.headers.get("x-generator") or response.headers.get("server") or "").strip()[:40] or "unknown"
+    reason = ""
+    if content_type == "application/json":
+        try:
+            payload = response.json()
+            if isinstance(payload, dict):
+                raw_reason = payload.get("error") or payload.get("message") or ""
+                if isinstance(raw_reason, str):
+                    reason = " ".join(raw_reason.split())[:80]
+        except ValueError:
+            reason = ""
+
+    log_meta = f"type={content_type} server={server_tag} reason={reason or 'none'}"
+    if status == 403:
+        normalized = reason.casefold()
+        if any(token in normalized for token in ("key", "authoris", "authoriz", "token")):
+            detail = "Official mandi data source rejected the configured API key (upstream HTTP 403)"
+        elif content_type != "application/json" or "block" in normalized or not reason:
+            detail = "Official mandi data source blocked requests from this server host (upstream HTTP 403)"
+        else:
+            detail = "Official mandi data source is unavailable (upstream HTTP 403)"
+        return detail, log_meta
+    return f"Official mandi data source is unavailable (upstream HTTP {status})", log_meta
+
+
 async def fetch_official_mandi_prices(
     *,
     settings: Settings,
@@ -177,10 +206,11 @@ async def fetch_official_mandi_prices(
                     ) from error
                 except httpx.HTTPStatusError as error:
                     status = error.response.status_code
-                    logger.warning("Official mandi data upstream HTTP %s", status)
+                    detail, log_meta = _classify_upstream_http_error(error.response)
+                    logger.warning("Official mandi data upstream HTTP %s (%s)", status, log_meta)
                     raise HTTPException(
                         status_code=502,
-                        detail=f"Official mandi data source is unavailable (upstream HTTP {status})",
+                        detail=detail,
                     ) from error
                 except (httpx.HTTPError, ValueError) as error:
                     logger.warning("Official mandi data fetch error (%s)", type(error).__name__)

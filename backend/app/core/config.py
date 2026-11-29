@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     data_gov_in_api_key: str = ""
     data_gov_in_resource_id: str = "9ef84268-d588-465a-a308-a864a43d0070"
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", str_strip_whitespace=True, extra="ignore")
 
     @property
     def parsed_allowed_origins(self) -> list[str]:

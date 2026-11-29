@@ -717,3 +717,47 @@ def test_tts_and_market_error_edge_cases() -> None:
         app.dependency_overrides.clear()
         clear_market_cache()
         clear_rate_limits()
+
+
+def test_upstream_403_classification_and_key_whitespace_trimming() -> None:
+    trimmed = Settings(data_gov_in_api_key="  sample-key \n")
+    assert trimmed.data_gov_in_api_key == "sample-key"
+
+    def json_key_error_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            request=request,
+            headers={"X-Generator": "tyk.io"},
+            json={"error": "Key not authorised"},
+        )
+
+    def html_waf_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            request=request,
+            headers={"Content-Type": "text/html", "Server": "edge-waf"},
+            text="<html>Access Denied</html>",
+        )
+
+    async def check_classifications() -> None:
+        for handler, expected_phrase in (
+            (json_key_error_handler, "rejected the configured API key"),
+            (html_waf_handler, "blocked requests from this server host"),
+        ):
+            clear_market_cache()
+            try:
+                await fetch_official_mandi_prices(
+                    settings=trimmed,
+                    state="Maharashtra",
+                    commodity="Onion",
+                    markets=["Akola"],
+                    transport=httpx.MockTransport(handler),
+                )
+                assert False, "Expected 403 -> 502"
+            except Exception as exc:
+                assert getattr(exc, "status_code", None) == 502
+                detail = getattr(exc, "detail", "")
+                assert "upstream HTTP 403" in detail
+                assert expected_phrase in detail
+
+    asyncio.run(check_classifications())
