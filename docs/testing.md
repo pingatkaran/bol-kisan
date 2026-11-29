@@ -46,6 +46,8 @@ Unit tests additionally verify that stale speech-recognition events cannot overw
 
 The voice recovery suite also verifies that a browser transcript is retained when Chrome ends without marking it final, browser error categories are preserved, and a no-speech result focuses the language selector with an immediate retry action.
 
+The official data adapter is configured on Render, but the first deployed upstream query returned HTTP 502 and therefore did not enter the recommendation flow. The adapter was corrected to use the data.gov.in keyword filter syntax; it must be rechecked after deployment before official prices are enabled in the user journey.
+
 ## Clean startup evidence
 
 A clean exported source tree with no `.env` was built through Docker Compose. Both containers became healthy, the frontend loaded, and `/health` reported `optional_tts_configured: false`. The core comparison therefore does not depend on Cartesia or another external provider.

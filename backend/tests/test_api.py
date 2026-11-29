@@ -140,7 +140,7 @@ def test_official_market_data_is_normalized_and_labelled_daily() -> None:
     today = date.today().strftime("%d/%m/%Y")
 
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.params["filters[state]"] == "Maharashtra"
+        assert request.url.params["filters[state.keyword]"] == "Maharashtra"
         assert request.url.params["filters[commodity]"] == "Onion"
         return httpx.Response(
             200,

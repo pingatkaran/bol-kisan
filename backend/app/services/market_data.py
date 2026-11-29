@@ -64,7 +64,9 @@ async def fetch_official_mandi_prices(
         "api-key": settings.data_gov_in_api_key,
         "format": "json",
         "limit": 1000,
-        "filters[state]": state,
+        # data.gov.in exposes the State field as a keyword field; the
+        # `.keyword` filter avoids a broad/empty query on this resource.
+        "filters[state.keyword]": state,
         "filters[commodity]": commodity,
     }
     try:
