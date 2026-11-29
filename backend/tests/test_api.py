@@ -149,7 +149,7 @@ def test_official_market_data_is_normalized_and_labelled_daily() -> None:
                     {
                         "state": "Maharashtra",
                         "district": "Akola",
-                        "market": "Akola",
+                        "market": "APMC Akola ",
                         "commodity": "Onion",
                         "variety": "Other",
                         "grade": "FAQ",
@@ -187,4 +187,4 @@ def test_official_market_data_is_normalized_and_labelled_daily() -> None:
     assert result.is_live is False
     assert result.stale is False
     assert result.records[0].modal_price_per_quintal_inr == 1350
-    assert result.records[0].market == "Akola"
+    assert result.records[0].market == "APMC Akola"

@@ -78,9 +78,9 @@ async def fetch_official_mandi_prices(
         raise HTTPException(status_code=502, detail="Official mandi data source is unavailable") from error
 
     records = normalize_records(payload.get("records", []))
-    requested = {market.casefold() for market in markets}
+    requested = {_market_key(market) for market in markets}
     if requested:
-        records = [record for record in records if record.market.casefold() in requested]
+        records = [record for record in records if _market_key(record.market) in requested]
 
     latest = max((record.arrival_date for record in records), default=None)
     stale = latest is None or (date.today() - latest).days > 2
@@ -96,3 +96,12 @@ async def fetch_official_mandi_prices(
         stale=stale,
         records=records,
     )
+
+
+def _market_key(value: str) -> str:
+    """Match user-facing mandi names with AGMARKNET's APMC-prefixed names."""
+    normalized = " ".join(value.casefold().replace("-", " ").split())
+    for prefix in ("apmc ", "market committee ", "agricultural produce market committee "):
+        if normalized.startswith(prefix):
+            normalized = normalized[len(prefix):]
+    return normalized.removesuffix(" market").strip()
