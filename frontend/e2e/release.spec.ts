@@ -247,6 +247,31 @@ test("header controls do not overflow or clip when voice catalog is loaded", asy
   }
 });
 
+test("all primary workflow screens fit within a 1280x720 desktop window without scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Try a sample question" })).toBeEnabled();
+  const fitsWindow = () =>
+    page.evaluate(
+      () =>
+        document.documentElement.scrollHeight <= document.documentElement.clientHeight &&
+        document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+  expect(await fitsWindow()).toBe(true);
+
+  await page.getByRole("button", { name: "Try a sample question" }).click();
+  await expect(page.getByRole("heading", { name: "Check the details" })).toBeVisible();
+  expect(await fitsWindow()).toBe(true);
+
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Ready to compare?" })).toBeVisible();
+  expect(await fitsWindow()).toBe(true);
+
+  await page.getByRole("button", { name: "Yes, compare" }).click();
+  await expect(page.getByRole("heading", { name: "Higher estimated net at Washim" })).toBeVisible();
+  expect(await fitsWindow()).toBe(true);
+});
+
 test("captures submission screenshots", async ({ page }) => {
   const screenshotDir = path.resolve("../docs/screenshots");
   await page.setViewportSize({ width: 390, height: 844 });
