@@ -87,7 +87,9 @@ Then complete the manual checklist in [docs/testing.md](docs/testing.md).
 
 ## Voice behavior
 
-Chrome and other Chromium-based browsers may expose browser speech recognition. Availability and language accuracy depend on the browser, operating system, installed voices, device, and connection. Microphone access starts only after the microphone button is pressed. The app does not upload or persist recordings or transcripts.
+Chrome and other Chromium-based browsers may expose browser speech recognition. The language selector includes India's 22 scheduled languages plus Indian English. Automatic mode starts with the device/browser locale, detects distinctive writing systems from the returned transcript, and switches the active speech locale. Languages that share a script, especially Devanagari and Perso-Arabic languages, may require manual selection.
+
+Availability and language accuracy depend on the browser, operating system, device, and connection. Microphone access starts only after the microphone button is pressed. The app does not upload or persist recordings or transcripts.
 
 Browser speech synthesis is the no-key output. If the selected language voice is unavailable, the visible result remains usable.
 

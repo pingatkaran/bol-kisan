@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { speechLanguage, t } from "./i18n";
+import { t } from "./i18n";
 import { useSpeechRecognition } from "./hooks/useSpeechRecognition";
 import { useSpeechSynthesis } from "./hooks/useSpeechSynthesis";
 import { compareMandis, getDemoData, getHealth, getIndianVoices } from "./services/api";
 import type { IndianVoice } from "./services/api";
 import { parseTranscript } from "./services/parser";
-import type { CompareResponse, ConversationStep, DemoData, DraftRequest, Language } from "./types";
+import { detectSpeechLanguage, indianSpeechLanguages, initialSpeechLanguage, uiLanguageForSpeech } from "./speechLanguages";
+import type { CompareResponse, ConversationStep, DemoData, DraftRequest, Language, SpeechLanguage } from "./types";
 
 const emptyDraft: DraftRequest = {
   crop_id: "",
@@ -28,6 +29,8 @@ type ClarificationFieldName = "crop_id" | "quantity" | "quantity_unit" | "mandi_
 
 function App() {
   const [language, setLanguage] = useState<Language>("en");
+  const [speechSelection, setSpeechSelection] = useState<"auto" | SpeechLanguage>("auto");
+  const [detectedSpeechLanguage, setDetectedSpeechLanguage] = useState<SpeechLanguage>(initialSpeechLanguage);
   const [step, setStep] = useState<ConversationStep>("welcome");
   const [data, setData] = useState<DemoData | null>(null);
   const [draft, setDraft] = useState<DraftRequest>(emptyDraft);
@@ -40,6 +43,7 @@ function App() {
   const [clarifyField, setClarifyField] = useState<ClarificationFieldName>("crop_id");
   const requestController = useRef<AbortController | null>(null);
   const copy = t(language);
+  const activeSpeechLanguage = speechSelection === "auto" ? detectedSpeechLanguage : speechSelection;
 
   const loadData = useCallback(async () => {
     try {
@@ -80,16 +84,24 @@ function App() {
   const handleTranscript = useCallback(
     (transcript: string) => {
       if (!data) return;
+      if (speechSelection === "auto") {
+        const detected = detectSpeechLanguage(transcript);
+        if (detected) {
+          setDetectedSpeechLanguage(detected);
+          const nextUiLanguage = uiLanguageForSpeech[detected];
+          if (nextUiLanguage) setLanguage(nextUiLanguage);
+        }
+      }
       const parsed = parseTranscript(transcript, data);
       setDraft(parsed);
       setClarifyField(nextClarificationField(parsed) ?? "crop_id");
       setMessage("");
       setStep(draftNeedsClarification(parsed) ? "clarify" : "review");
     },
-    [data],
+    [data, speechSelection],
   );
 
-  const recognition = useSpeechRecognition(speechLanguage[language], handleTranscript);
+  const recognition = useSpeechRecognition(activeSpeechLanguage, handleTranscript);
   const synthesis = useSpeechSynthesis(enhancedTtsConfigured, selectedVoiceId);
 
   const voiceGroups = useMemo(() => {
@@ -141,6 +153,14 @@ function App() {
     setMessage("");
   }
 
+  function changeSpeechLanguage(value: "auto" | SpeechLanguage) {
+    recognition.stop();
+    setSpeechSelection(value);
+    if (value === "auto") return;
+    setDetectedSpeechLanguage(value);
+    setLanguage(uiLanguageForSpeech[value] ?? "en");
+  }
+
   function useSample() {
     if (!data) return;
     handleTranscript(samples[language]);
@@ -170,7 +190,7 @@ function App() {
     }
     setMessage("");
     setStep("confirm");
-    synthesis.speak(confirmationText, speechLanguage[language]);
+    synthesis.speak(confirmationText, activeSpeechLanguage);
   }
 
   async function submitComparison() {
@@ -186,7 +206,7 @@ function App() {
       setStep("result");
       window.setTimeout(() => {
         const nextSpokenResult = buildSpokenResult(response, data, language, copy);
-        synthesis.speak(nextSpokenResult, speechLanguage[language]);
+        synthesis.speak(nextSpokenResult, activeSpeechLanguage);
       }, 100);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -220,7 +240,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell" lang={language}>
+    <div className="app-shell" lang={activeSpeechLanguage}>
       <header className="topbar">
         <a className="brand" href="#main" aria-label="Bol Kisan home" onClick={restart}>
           <LeafMark />
@@ -246,10 +266,14 @@ function App() {
           )}
           <label className="language-control">
             <span>{copy.language}</span>
-            <select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>
-              <option value="mr">मराठी</option>
-              <option value="hi">हिंदी</option>
-              <option value="en">English</option>
+            <select
+              value={speechSelection}
+              onChange={(event) => changeSpeechLanguage(event.target.value as "auto" | SpeechLanguage)}
+            >
+              <option value="auto">{copy.autoDetectLanguage} · {activeSpeechLanguage}</option>
+              {indianSpeechLanguages.map((item) => (
+                <option key={item.code} value={item.code}>{item.nativeName} · {item.name}</option>
+              ))}
             </select>
           </label>
         </div>
@@ -424,7 +448,7 @@ function App() {
             data={data}
             language={language}
             spokenResult={spokenResult}
-            onSpeak={() => synthesis.speak(spokenResult, speechLanguage[language])}
+            onSpeak={() => synthesis.speak(spokenResult, activeSpeechLanguage)}
             onStop={synthesis.stop}
             isSpeaking={synthesis.isSpeaking}
             onRestart={restart}

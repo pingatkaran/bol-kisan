@@ -1,5 +1,5 @@
 export type Language = "en" | "hi" | "mr";
-export type SpeechLanguage = "en-IN" | "hi-IN" | "mr-IN";
+export type SpeechLanguage = `${string}-IN`;
 export type QuantityUnit = "quintal" | "kg";
 export type ConversationStep = "welcome" | "clarify" | "review" | "confirm" | "loading" | "result" | "error";
 

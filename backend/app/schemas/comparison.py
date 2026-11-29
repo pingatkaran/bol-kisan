@@ -71,7 +71,7 @@ class CompareResponse(BaseModel):
 
 class TTSRequest(BaseModel):
     text: str = Field(min_length=1, max_length=800)
-    language: Literal["en-IN", "hi-IN", "mr-IN"]
+    language: str = Field(pattern=r"^[a-z]{2,3}-IN$")
     voice_id: str | None = Field(
         default=None,
         pattern=r"^[0-9a-fA-F-]{36}$",

@@ -112,3 +112,10 @@ def test_request_voice_overrides_configured_default() -> None:
     settings = Settings(cartesia_api_key="secret", cartesia_voice_id="configured-voice")
     payload = build_cartesia_payload(TTSRequest(text="नमस्ते", language="hi-IN", voice_id=selected), settings)
     assert payload["voice"] == selected
+
+
+def test_cartesia_accepts_an_expanded_indian_locale() -> None:
+    settings = Settings(cartesia_api_key="secret")
+    payload = build_cartesia_payload(TTSRequest(text="வணக்கம்", language="ta-IN"), settings)
+    assert payload["locale"] == "ta-IN"
+    assert payload["voice"] == "d4470f50-295e-4e11-82a2-158d45bf6abc"

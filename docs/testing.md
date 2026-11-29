@@ -36,7 +36,10 @@ Record the browser, operating system, device or emulator, viewport, and result f
 - Deny microphone access and verify the manual and sample paths remain available.
 - Test in a browser without recognition support and verify the visible fallback message.
 - Confirm that the microphone stops when recognition ends, the user stops it, or the workflow advances.
-- Test English, Hindi, and Marathi separately. Record recognition errors and corrections.
+- Confirm the selector contains all 22 scheduled Indian languages plus Indian English.
+- In automatic mode, speak or inject English, Hindi, Marathi, Tamil, Telugu, Kannada, Malayalam, Gujarati, Bengali, and Punjabi samples; verify the active speech locale changes to the detected language.
+- Manually select languages that share Devanagari or Perso-Arabic scripts and verify the recognition locale passed to the browser matches the selection.
+- Record recognition errors and corrections by browser, device, and language.
 
 ## Enhanced Indian voices
 

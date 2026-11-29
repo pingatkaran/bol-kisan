@@ -11,8 +11,16 @@ from app.schemas.comparison import IndianVoice, TTSRequest
 # locale gets its own default; users can override this from the full catalog.
 DEFAULT_VOICE_IDS = {
     "en-IN": "c63361f8-d142-4c62-8da7-8f8149d973d6",  # Krishna — Friendly Pal
+    "gu-IN": "5ef8514d-954b-4f57-a8c8-c211c0dba93a",  # Niyati — Thoughtful Coordinator
     "hi-IN": "6b02ffe5-e3cb-48c0-a023-c72f85953375",  # Sneha — Empathetic Voice
+    "kn-IN": "4c00ff98-199c-4967-99ae-7b69125edcff",  # Disha — Friendly Anchor
+    "ml-IN": "b426013c-002b-4e89-8874-8cd20b68373a",  # Latha — Friendly Host
     "mr-IN": "6885d235-07d5-4003-babe-b55e03eb88a3",  # Tanvi — Responsive Assistant
+    "or-IN": "6726f351-819a-4a2d-9749-097a261d314a",  # Barsha — Prompt Liaison
+    "pa-IN": "9bf2ddcd-bb35-4e90-81b3-21c8183b24f4",  # Navjot — Data Relayer
+    "ta-IN": "d4470f50-295e-4e11-82a2-158d45bf6abc",  # Anitha — Warm Guide
+    "te-IN": "76961778-5ce4-4aa9-9cdf-66a029d61a8f",  # Bhavani — Reassuring Companion
+    "ur-IN": "01fc5e31-71e9-40dc-a220-06dbd4b4ed7e",  # Zara — Customer Guide
 }
 
 INDIAN_LANGUAGE_NAMES = {
@@ -43,7 +51,10 @@ def cartesia_headers(settings: Settings) -> dict[str, str]:
 
 
 def resolve_voice_id(request: TTSRequest, settings: Settings) -> str:
-    return request.voice_id or settings.cartesia_voice_id or DEFAULT_VOICE_IDS[request.language]
+    return request.voice_id or settings.cartesia_voice_id or DEFAULT_VOICE_IDS.get(
+        request.language,
+        DEFAULT_VOICE_IDS["en-IN"],
+    )
 
 
 def build_cartesia_payload(request: TTSRequest, settings: Settings) -> dict:
