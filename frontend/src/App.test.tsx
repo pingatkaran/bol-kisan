@@ -342,4 +342,56 @@ describe("Bol Kisan flow", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Try a sample question" })).toBeEnabled());
   });
+
+  it("uses Akola and Amravati for the live sample question when Amravati is present", async () => {
+    const user = userEvent.setup();
+    const expandedData = {
+      ...demoData,
+      mandis: [
+        ...demoData.mandis,
+        { id: "amravati", labels: { en: "Amravati", hi: "अमरावती", mr: "अमरावती" }, aliases: ["amravati", "अमरावती"] },
+      ],
+    };
+    const liveCompare = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          ...comparison,
+          data_status: "official_daily",
+          dataset_version: "AGMARKNET/2026-11-28",
+          prepared_at: "2026-11-28",
+          results: [
+            { mandi_id: "akola", mandi_name: "Akola", price_per_quintal_inr: 2800, gross_proceeds_inr: 28000, transport_cost_per_lot_inr: 500, estimated_net_proceeds_inr: 27500 },
+            { mandi_id: "amravati", mandi_name: "Amravati", price_per_quintal_inr: 3100, gross_proceeds_inr: 31000, transport_cost_per_lot_inr: 650, estimated_net_proceeds_inr: 30350 },
+          ],
+          recommended_mandi_id: "amravati",
+          net_difference_inr: 2850,
+          source_name: "AGMARKNET daily snapshot",
+          latest_arrival_date: "2026-11-28",
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/demo-data")) return new Response(JSON.stringify(expandedData), { status: 200 });
+      if (url.endsWith("/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", optional_tts_configured: false, official_mandi_data_configured: true }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/compare")) return liveCompare();
+      return new Response(null, { status: 404 });
+    }));
+
+    render(<App />);
+    const modeSelect = await screen.findByLabelText("Data mode");
+    await waitFor(() => expect((screen.getByRole("option", { name: "Live daily prices" }) as HTMLOptionElement).disabled).toBe(false));
+    await user.selectOptions(modeSelect, "live");
+    await user.click(screen.getByRole("button", { name: "Try a sample question" }));
+    expect(screen.getByLabelText("Second mandi")).toHaveValue("amravati");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "Yes, compare" }));
+    expect(await screen.findByRole("heading", { name: "Higher estimated net at Amravati" })).toBeInTheDocument();
+  });
 });

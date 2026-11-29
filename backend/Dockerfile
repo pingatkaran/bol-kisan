@@ -2,7 +2,8 @@ FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=8000
+    PORT=8000 \
+    OFFICIAL_SNAPSHOT_PATH=/app/app/data/official_snapshot.json
 
 WORKDIR /app
 RUN useradd --system --create-home appuser

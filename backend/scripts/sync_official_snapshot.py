@@ -1,0 +1,58 @@
+"""Sync official AGMARKNET daily prices into a rolling local snapshot and optionally upload to GCS."""
+
+import argparse
+import asyncio
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT_BACKEND = Path(__file__).resolve().parents[1]
+if str(ROOT_BACKEND) not in sys.path:
+    sys.path.insert(0, str(ROOT_BACKEND))
+
+from app.core.config import Settings
+from app.services.snapshot_sync import DEFAULT_CROPS, sync_maharashtra_snapshot
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Sync official AGMARKNET daily snapshot.")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=ROOT_BACKEND / "app" / "data" / "official_snapshot.json",
+        help="Destination JSON snapshot file path.",
+    )
+    parser.add_argument(
+        "--api-key",
+        default="",
+        help="data.gov.in API key (falls back to DATA_GOV_IN_API_KEY env/.env).",
+    )
+    parser.add_argument(
+        "--upload-gcs",
+        default="",
+        help="Optional gs://bucket/object path to upload via gcloud storage cp.",
+    )
+    parser.add_argument("--lookback-days", type=int, default=3, help="Recent days to backfill from historical API.")
+    args = parser.parse_args()
+
+    api_key = args.api_key.strip() or os.environ.get("DATA_GOV_IN_API_KEY", "").strip()
+    settings = Settings(data_gov_in_api_key=api_key) if api_key else Settings(_env_file=ROOT_BACKEND.parent / ".env")
+    payload = asyncio.run(
+        sync_maharashtra_snapshot(
+            settings=settings,
+            output_path=args.output,
+            commodities=DEFAULT_CROPS,
+            lookback_days=args.lookback_days,
+        )
+    )
+    print(f"Synced {payload['record_count']} records -> {args.output} (synced_at={payload['synced_at']})")
+
+    if args.upload_gcs:
+        subprocess.run(["gcloud", "storage", "cp", str(args.output), args.upload_gcs], check=True)
+        print(f"Uploaded snapshot to {args.upload_gcs}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

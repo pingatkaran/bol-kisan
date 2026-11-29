@@ -128,3 +128,4 @@ class OfficialMandiPriceResponse(BaseModel):
     latest_arrival_date: date | None
     stale: bool
     records: list[OfficialMandiPrice]
+    available_markets: list[str] = Field(default_factory=list)

@@ -19,7 +19,9 @@
       "markets": {
         "akola": {"price_per_quintal_inr": 1200, "transport_cost_per_lot_inr": 500},
         "washim": {"price_per_quintal_inr": 1350, "transport_cost_per_lot_inr": 1000},
-        "amravati": {"price_per_quintal_inr": 1280, "transport_cost_per_lot_inr": 650}
+        "amravati": {"price_per_quintal_inr": 1280, "transport_cost_per_lot_inr": 650},
+        "pune": {"price_per_quintal_inr": 1450, "transport_cost_per_lot_inr": 2200},
+        "satara": {"price_per_quintal_inr": 1480, "transport_cost_per_lot_inr": 2500}
       }
     },
     {
@@ -29,7 +31,9 @@
       "markets": {
         "akola": {"price_per_quintal_inr": 7100, "transport_cost_per_lot_inr": 500},
         "washim": {"price_per_quintal_inr": 7320, "transport_cost_per_lot_inr": 900},
-        "amravati": {"price_per_quintal_inr": 7200, "transport_cost_per_lot_inr": 650}
+        "amravati": {"price_per_quintal_inr": 7200, "transport_cost_per_lot_inr": 650},
+        "pune": {"price_per_quintal_inr": 7350, "transport_cost_per_lot_inr": 2200},
+        "satara": {"price_per_quintal_inr": 7300, "transport_cost_per_lot_inr": 2500}
       }
     },
     {
@@ -39,13 +43,17 @@
       "markets": {
         "akola": {"price_per_quintal_inr": 900, "transport_cost_per_lot_inr": 500},
         "washim": {"price_per_quintal_inr": 950, "transport_cost_per_lot_inr": 1000},
-        "amravati": {"price_per_quintal_inr": 980, "transport_cost_per_lot_inr": 650}
+        "amravati": {"price_per_quintal_inr": 980, "transport_cost_per_lot_inr": 650},
+        "pune": {"price_per_quintal_inr": 1050, "transport_cost_per_lot_inr": 2200},
+        "satara": {"price_per_quintal_inr": 1080, "transport_cost_per_lot_inr": 2500}
       }
     }
   ],
   "mandis": [
     {"id": "akola", "labels": {"en": "Akola", "hi": "अकोला", "mr": "अकोला"}, "aliases": ["akola", "अकोला", "अकोल्या", "अकोल्यात", "अकोल्याला", "अकोल्याची", "अकोल्याचे"]},
     {"id": "washim", "labels": {"en": "Washim", "hi": "वाशिम", "mr": "वाशिम"}, "aliases": ["washim", "वाशिम", "वाशिमला", "वाशिमची", "वाशिममध्ये", "वाशिमचे"]},
-    {"id": "amravati", "labels": {"en": "Amravati", "hi": "अमरावती", "mr": "अमरावती"}, "aliases": ["amravati", "अमरावती", "अमरावतीला", "अमरावतीची", "अमरावतीमध्ये", "अमरावतीचे"]}
+    {"id": "amravati", "labels": {"en": "Amravati", "hi": "अमरावती", "mr": "अमरावती"}, "aliases": ["amravati", "अमरावती", "अमरावतीला", "अमरावतीची", "अमरावतीमध्ये", "अमरावतीचे"]},
+    {"id": "pune", "labels": {"en": "Pune", "hi": "पुणे", "mr": "पुणे"}, "aliases": ["pune", "poona", "पुणे", "पुण्यात", "पुण्याला", "पुण्याची", "पुण्याचे"]},
+    {"id": "satara", "labels": {"en": "Satara", "hi": "सातारा", "mr": "सातारा"}, "aliases": ["satara", "सातारा", "साताऱ्यात", "साताऱ्याला", "साताऱ्याची", "साताऱ्याचे"]}
   ]
 }

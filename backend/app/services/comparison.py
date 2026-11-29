@@ -154,7 +154,17 @@ async def compare_live_mandis(
     records = _select_latest_records(official.records)
     missing = [name for name in names if market_key(name) not in records]
     if missing:
-        raise HTTPException(status_code=424, detail=f"No official daily price was found for: {', '.join(missing)}")
+        available_keys = {market_key(item) for item in official.available_markets}
+        suggested = [
+            item["labels"]["en"]
+            for item in data["mandis"]
+            if item["id"] not in requested_ids and market_key(item["labels"]["en"]) in available_keys
+        ]
+        hint = f" Recent prices are available for: {', '.join(suggested)}." if suggested else ""
+        raise HTTPException(
+            status_code=424,
+            detail=f"No official daily price was found for: {', '.join(missing)}.{hint}".strip(),
+        )
     if official.stale:
         raise HTTPException(
             status_code=424,

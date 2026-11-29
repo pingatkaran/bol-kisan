@@ -1,5 +1,7 @@
 import asyncio
+import json
 from datetime import date, timedelta
+from pathlib import Path
 
 import httpx
 from fastapi.testclient import TestClient
@@ -9,7 +11,8 @@ from app.core.config import Settings, get_settings
 from app.main import app
 from app.schemas.comparison import CompareRequest, TTSRequest
 from app.services.comparison import compare_live_mandis
-from app.services.market_data import clear_market_cache, fetch_official_mandi_prices
+from app.services.market_data import clear_market_cache, fetch_official_mandi_prices, normalize_records
+from app.services.snapshot_sync import sync_maharashtra_snapshot
 from app.services.tts import build_cartesia_payload, clear_tts_caches, list_indian_voices, synthesize_with_cartesia
 
 
@@ -761,3 +764,166 @@ def test_upstream_403_classification_and_key_whitespace_trimming() -> None:
                 assert expected_phrase in detail
 
     asyncio.run(check_classifications())
+
+
+def test_snapshot_fallback_and_sync_merge(tmp_path: Path) -> None:
+    clear_market_cache()
+    today_str = date.today().strftime("%d/%m/%Y")
+    yesterday_str = (date.today() - timedelta(days=1)).strftime("%d/%m/%Y")
+    stale_str = (date.today() - timedelta(days=20)).strftime("%d/%m/%Y")
+    snap_file = tmp_path / "official_snapshot.json"
+    snap_file.write_text(
+        json.dumps(
+            {
+                "records": [
+                    {
+                        "state": "Maharashtra",
+                        "district": "Akola",
+                        "market": "APMC Akola",
+                        "commodity": "Onion",
+                        "variety": "Other",
+                        "grade": "FAQ",
+                        "arrival_date": stale_str,
+                        "min_price": "900",
+                        "max_price": "1100",
+                        "modal_price": "1000",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def sync_handler(request: httpx.Request) -> httpx.Response:
+        if "35985678" in str(request.url):
+            if request.url.params.get("filters[Commodity]") == "Onion" and request.url.params.get("filters[Arrival_Date]") == yesterday_str:
+                return httpx.Response(
+                    200,
+                    json={
+                        "records": [
+                            {
+                                "State": "Maharashtra",
+                                "District": "Akola",
+                                "Market": "APMC Akola ",
+                                "Commodity": "Onion",
+                                "Variety": "Other",
+                                "Grade": "Local",
+                                "Arrival_Date": yesterday_str,
+                                "Min_Price": "2200",
+                                "Max_Price": "3000",
+                                "Modal_Price": "2800",
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"records": []})
+        return httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "state": "Maharashtra",
+                        "district": "Amravati",
+                        "market": "Amrawati(Frui & Veg. Market) ",
+                        "commodity": "Onion",
+                        "variety": "Red",
+                        "grade": "FAQ",
+                        "arrival_date": today_str,
+                        "min_price": "2500",
+                        "max_price": "3400",
+                        "modal_price": "3100",
+                    }
+                ]
+            },
+        )
+
+    sync_payload = asyncio.run(
+        sync_maharashtra_snapshot(
+            settings=Settings(data_gov_in_api_key="test-key"),
+            output_path=snap_file,
+            commodities=("Onion",),
+            lookback_days=2,
+            transport=httpx.MockTransport(sync_handler),
+        )
+    )
+    assert sync_payload["record_count"] == 2  # pruned 20-day stale entry cleanly
+    assert len(normalize_records(sync_payload["records"])) == 2
+
+    def waf_403_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            request=request,
+            headers={"Content-Type": "text/html"},
+            text="<html>WAF block</html>",
+        )
+
+    snapshot_settings = Settings(
+        data_gov_in_api_key="test-key",
+        official_snapshot_path=str(snap_file),
+    )
+    assert snapshot_settings.official_snapshot_configured is True
+
+    result = asyncio.run(
+        compare_live_mandis(
+            CompareRequest(
+                crop_id="onion",
+                quantity=10,
+                quantity_unit="quintal",
+                mandi_a_id="akola",
+                mandi_b_id="amravati",
+                confirmed_by_user=True,
+                data_mode="live",
+            ),
+            settings=snapshot_settings,
+            transport=httpx.MockTransport(waf_403_handler),
+        )
+    )
+    assert result.data_status == "official_daily"
+    assert result.recommended_mandi_id == "amravati"
+    assert result.results[0].price_per_quintal_inr == 2800
+    assert result.results[1].price_per_quintal_inr == 3100
+    assert "snapshot" in (result.source_name or "")
+
+    # Missing Washim includes available recent market suggestions in HTTP 424 detail.
+    try:
+        asyncio.run(
+            compare_live_mandis(
+                CompareRequest(
+                    crop_id="onion",
+                    quantity=10,
+                    quantity_unit="quintal",
+                    mandi_a_id="akola",
+                    mandi_b_id="washim",
+                    confirmed_by_user=True,
+                    data_mode="live",
+                ),
+                settings=snapshot_settings,
+                transport=httpx.MockTransport(waf_403_handler),
+            )
+        )
+        assert False, "Expected 424 for Washim missing Onion"
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 424
+        assert "Recent prices are available for:" in getattr(exc, "detail", "")
+        assert "Amravati" in getattr(exc, "detail", "")
+
+    # Also verify HTTP snapshot URL path via MockTransport
+    clear_market_cache()
+    url_settings = Settings(official_snapshot_url="https://example.test/official_snapshot.json")
+
+    def url_handler(request: httpx.Request) -> httpx.Response:
+        if "example.test" in str(request.url):
+            return httpx.Response(200, json=sync_payload)
+        raise AssertionError("Should load directly from snapshot URL without upstream API key")
+
+    from_url = asyncio.run(
+        fetch_official_mandi_prices(
+            settings=url_settings,
+            state="Maharashtra",
+            commodity="Onion",
+            markets=["Akola", "Amravati"],
+            transport=httpx.MockTransport(url_handler),
+        )
+    )
+    assert len(from_url.records) == 2
+    assert from_url.stale is False

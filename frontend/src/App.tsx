@@ -26,6 +26,12 @@ const samples: Record<Language, string> = {
   mr: "दहा क्विंटल कांद्यासाठी अकोला आणि वाशिमची तुलना करा",
 };
 
+const liveSamples: Record<Language, string> = {
+  en: "Compare onion, ten quintals, Akola and Amravati",
+  hi: "दस क्विंटल प्याज़ के लिए अकोला और अमरावती की तुलना करें",
+  mr: "दहा क्विंटल कांद्यासाठी अकोला आणि अमरावतीची तुलना करा",
+};
+
 const locales: Record<Language, string> = { en: "en-IN", hi: "hi-IN", mr: "mr-IN" };
 const MAX_QUINTALS = 1000;
 type ClarificationFieldName = "crop_id" | "quantity" | "quantity_unit" | "mandi_a_id" | "mandi_b_id";
@@ -229,7 +235,8 @@ function App() {
   function useSample() {
     if (!data) return;
     recognition.stop();
-    handleTranscript(samples[language]);
+    const hasAmravati = data.mandis.some((item) => item.id === "amravati");
+    handleTranscript(dataMode === "live" && hasAmravati ? liveSamples[language] : samples[language]);
   }
 
   function openManualEntry() {
