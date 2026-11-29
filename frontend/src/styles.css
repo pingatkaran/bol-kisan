@@ -46,7 +46,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .demo-ribbon { padding: 5px 14px; text-align: center; letter-spacing: .08em; font-weight: 700; font-size: .78rem; color: #2d280d; background: var(--yellow); }
 .live-ribbon { color: #fff; background: var(--green-700); }
 .audio-warning { margin: 0; padding: 6px 16px; text-align: center; font-size: .9rem; color: #702d1d; background: #f9dfd7; }
-.main-content { width: min(1080px, calc(100% - 32px)); margin: 0 auto; padding: clamp(12px, 2.2vh, 28px) 0; flex: 1; display: grid; place-items: center; }
+.main-content { width: min(1080px, calc(100% - 32px)); margin: 0 auto; padding: clamp(8px, 1.4vh, 22px) 0; flex: 1; display: grid; place-items: center; }
 .main-content > * { width: 100%; }
 
 .welcome-panel { display: grid; grid-template-columns: 1.12fr .88fr; gap: clamp(14px, 2.4vh, 26px) clamp(24px, 5vw, 60px); align-items: center; }
@@ -75,7 +75,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .button.ghost { color: var(--green-900); background: #eee9dc; }
 .button.large { min-height: 52px; font-size: 1.05rem; padding-inline: 28px; }
 
-.flow-panel, .result-panel, .status-card { max-width: 940px; margin: 0 auto; padding: clamp(18px, 2.6vh, 30px) clamp(20px, 3.5vw, 38px); border: 1px solid var(--line); border-radius: 22px; background: var(--paper); box-shadow: var(--shadow); }
+.flow-panel, .result-panel, .status-card { max-width: 940px; margin: 0 auto; padding: clamp(14px, 2vh, 26px) clamp(18px, 3vw, 34px); border: 1px solid var(--line); border-radius: 22px; background: var(--paper); box-shadow: var(--shadow); }
 .section-heading { display: flex; gap: 14px; align-items: flex-start; margin-bottom: clamp(12px, 2vh, 20px); }
 .section-heading h1, .status-card h1 { margin: 0 0 2px; font-family: Georgia, "Noto Serif Devanagari", serif; font-size: clamp(1.6rem, 3vw, 2.25rem); font-weight: 400; color: var(--green-900); }
 .section-heading p { margin: 0; color: var(--ink-muted); font-size: .95rem; }
@@ -111,7 +111,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 
 .result-panel { max-width: 980px; }
 .result-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
-.result-header h1 { max-width: 720px; margin: 4px 0 6px; font-family: Georgia, "Noto Serif Devanagari", serif; font-size: clamp(1.35rem, min(3vw, 3.8vh), 2.35rem); font-weight: 400; line-height: 1.06; color: var(--green-900); }
+.result-header h1 { max-width: 780px; margin: 4px 0 6px; font-family: Georgia, "Noto Serif Devanagari", serif; font-size: clamp(1.25rem, min(2.35vw, 3.2vh), 2.1rem); font-weight: 400; line-height: 1.06; color: var(--green-900); }
 .difference-line { margin: 0; font-size: 1rem; }
 .demo-stamp { flex: 0 0 auto; padding: 5px 9px; border: 2px solid var(--orange); border-radius: 6px; color: var(--orange); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; transform: rotate(2deg); }
 .result-context { margin: 6px 0 8px; display: flex; gap: 10px; align-items: center; }
@@ -121,7 +121,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .market-card { padding: clamp(10px, 1.5vh, 16px) 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
 .market-card.recommended { border: 2px solid var(--green-600); background: #f2f8f1; }
 .market-title { display: flex; justify-content: space-between; align-items: center; }
-.market-title h2 { margin: 0; font-size: 1.25rem; }
+.market-title h2 { margin: 0; font-size: clamp(1rem, 1.55vw, 1.18rem); line-height: 1.22; }
 .market-title .recommended-mark { width: 28px; height: 28px; display: grid; place-items: center; color: #fff; border-radius: 50%; background: var(--green-600); font-size: .9rem; }
 .market-card dl { margin: 6px 0 0; font-size: .95rem; }
 .market-card dl div { padding: 4px 0; display: flex; justify-content: space-between; gap: 14px; border-bottom: 1px solid #e7e4dc; }
