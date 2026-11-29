@@ -4,10 +4,27 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    gzip on;
+    gzip_vary on;
+    gzip_comp_level 5;
+    gzip_min_length 500;
+    gzip_types
+        text/plain
+        text/css
+        application/json
+        application/javascript
+        image/svg+xml
+        application/manifest+json;
+
     location = /healthz {
         access_log off;
         add_header Content-Type text/plain;
         return 200 'ok';
+    }
+
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
     }
 
     location /api/ {
@@ -25,6 +42,7 @@ server {
     }
 
     location / {
+        add_header Cache-Control "no-cache";
         try_files $uri $uri/ /index.html;
     }
 }

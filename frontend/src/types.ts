@@ -57,6 +57,8 @@ export interface MandiResult {
   gross_proceeds_inr: number;
   transport_cost_per_lot_inr: number;
   estimated_net_proceeds_inr: number;
+  variety?: string | null;
+  arrival_date?: string | null;
 }
 
 export interface CompareResponse {

@@ -22,3 +22,7 @@ services:
         value: 15
       - key: VOICE_CATALOG_TTL_SECONDS
         value: 3600
+      - key: MARKET_DATA_TTL_SECONDS
+        value: 900
+      - key: TTS_CACHE_TTL_SECONDS
+        value: 3600

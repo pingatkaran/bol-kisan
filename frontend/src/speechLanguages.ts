@@ -65,7 +65,7 @@ export function detectSpeechLanguage(text: string): SpeechLanguage | null {
     return "ks-IN";
   }
   if (/[ऀ-ॿ]/u.test(text)) {
-    if (/[ळऴ]/u.test(text) || /(आहे|आणि|साठी|करा|कांदा|दहा)/u.test(text)) return "mr-IN";
+    if (/[ळऴ]/u.test(text) || /(आहे|आणि|साठी|करा|कांदा|कांद्या|कापूस|टोमॅटो|दहा|दोन|पाच|बारा|वीस|तुलना)/u.test(text)) return "mr-IN";
     if (/(अछि|छैक|लेल)/u.test(text)) return "mai-IN";
     if (/(अस्ति|भवति|कृपया)/u.test(text)) return "sa-IN";
     if (/(छन्|लागि|गर्नुहोस्)/u.test(text)) return "ne-IN";

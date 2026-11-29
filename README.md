@@ -1,8 +1,10 @@
 # Bol Kisan
 
+For the complete product history, architecture, implementation phases, data model, deployment notes, test evidence, artifacts, and limitations, see [BOL_KISAN_PROJECT_DOSSIER.md](BOL_KISAN_PROJECT_DOSSIER.md). The preserved expanded implementation specification is [Bol_Kisan_Agentic_AI_Implementation_Plan.md](Bol_Kisan_Agentic_AI_Implementation_Plan.md).
+
 Bol Kisan is a voice-first web prototype for comparing the estimated net proceeds from selling a crop at two mandis. A farmer can speak or enter a crop, quantity, unit, and two markets, review the recognized details, confirm them, and receive the arithmetic in text and speech.
 
-All prices and transport costs are fixed demonstration records. The application does not fetch current mandi prices and must not be used as a live market-price source.
+Demo mode uses fixed demonstration records. Optional Live mode previews official daily mandi records from data.gov.in when configured; it is not a real-time or guaranteed sale-price source.
 
 ![Bol Kisan mobile welcome screen](docs/screenshots/bol-kisan-mobile-welcome.png)
 

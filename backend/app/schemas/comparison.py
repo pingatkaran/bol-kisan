@@ -55,6 +55,8 @@ class MandiResult(BaseModel):
     gross_proceeds_inr: int
     transport_cost_per_lot_inr: int
     estimated_net_proceeds_inr: int
+    variety: str | None = None
+    arrival_date: date | None = None
 
 
 class CompareResponse(BaseModel):
@@ -84,6 +86,7 @@ class TTSRequest(BaseModel):
         pattern=r"^[0-9a-fA-F-]{36}$",
         description="Optional Cartesia voice UUID selected from /api/voices.",
     )
+    audio_format: Literal["wav", "mp3"] = "wav"
 
 
 class IndianVoice(BaseModel):

@@ -118,4 +118,74 @@ describe("Bol Kisan flow", () => {
     fireEvent.change(quantity, { target: { value: "12" } });
     expect(quantity).toHaveValue(12);
   });
+
+  it("disables live mode when official mandi data is unconfigured", async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try a sample question" })).toBeEnabled());
+    const liveOption = screen.getByRole("option", { name: /Live daily prices/ }) as HTMLOptionElement;
+    expect(liveOption.disabled).toBe(true);
+  });
+
+  it("supports live daily comparisons with official labels and error recovery", async () => {
+    const user = userEvent.setup();
+    let failLive = true;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", optional_tts_configured: false, official_mandi_data_configured: true }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("compare")) {
+        if (failLive) {
+          failLive = false;
+          return new Response(
+            JSON.stringify({ detail: "No official daily price was found for: Washim" }),
+            { status: 424, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            ...comparison,
+            data_status: "official_daily",
+            dataset_version: "AGMARKNET/2026-11-29",
+            prepared_at: "2026-11-29",
+            latest_arrival_date: "2026-11-29",
+            results: comparison.results.map((item) => ({ ...item, variety: "Other" })),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify(demoData), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try a sample question" })).toBeEnabled());
+    const modeSelect = screen.getByLabelText("Data mode");
+    await user.selectOptions(modeSelect, "live");
+    expect(screen.getByText(/LIVE DAILY DATA/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try a sample question" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "Yes, compare" }));
+
+    expect(await screen.findByText("No official daily price was found for: Washim")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use demo prices" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Official daily")).toBeInTheDocument();
+    expect(screen.getAllByText("Modal price / quintal").length).toBe(2);
+    expect(screen.getAllByText("Other").length).toBe(2);
+  });
+
+  it("blocks oversized quantities above 1,000 quintals before confirmation", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Try a sample question" }));
+    const quantity = screen.getByLabelText("Quantity");
+    fireEvent.change(quantity, { target: { value: "1001" } });
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("1,000 quintals");
+  });
 });

@@ -1,5 +1,10 @@
+import asyncio
+import re
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
-from typing import Any
+from time import monotonic
+from typing import Any, AsyncIterator
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import HTTPException
@@ -9,6 +14,17 @@ from app.schemas.comparison import OfficialMandiPrice, OfficialMandiPriceRespons
 
 
 DATA_GOV_BASE_URL = "https://api.data.gov.in/resource"
+IST_ZONE = ZoneInfo("Asia/Kolkata")
+MAX_PAGES = 5
+PAGE_SIZE = 1000
+
+_market_cache: dict[tuple[str, str, str], tuple[float, list[OfficialMandiPrice]]] = {}
+_market_cache_lock = asyncio.Lock()
+
+
+def clear_market_cache() -> None:
+    """Reset the in-memory official market price cache."""
+    _market_cache.clear()
 
 
 def _parse_date(value: str) -> date:
@@ -48,42 +64,103 @@ def normalize_records(records: list[dict[str, Any]]) -> list[OfficialMandiPrice]
     return sorted(normalized, key=lambda item: item.arrival_date, reverse=True)
 
 
+@asynccontextmanager
+async def _resolve_client(
+    settings: Settings,
+    client: httpx.AsyncClient | None,
+    transport: httpx.AsyncBaseTransport | None,
+) -> AsyncIterator[httpx.AsyncClient]:
+    if client is not None and transport is None:
+        yield client
+        return
+    async with httpx.AsyncClient(timeout=settings.request_timeout_seconds, transport=transport) as ephemeral:
+        yield ephemeral
+
+
+async def _fetch_all_pages(
+    *,
+    client: httpx.AsyncClient,
+    url: str,
+    settings: Settings,
+    state: str,
+    commodity: str,
+) -> list[OfficialMandiPrice]:
+    raw_records: list[dict[str, Any]] = []
+    for page in range(MAX_PAGES):
+        offset = page * PAGE_SIZE
+        params: dict[str, str | int] = {
+            "api-key": settings.data_gov_in_api_key,
+            "format": "json",
+            "limit": PAGE_SIZE,
+            "offset": offset,
+            # data.gov.in exposes the State field as a keyword field; the
+            # `.keyword` filter avoids a broad/empty query on this resource.
+            "filters[state.keyword]": state,
+            "filters[commodity]": commodity,
+        }
+        response = await client.get(url, params=params, timeout=settings.request_timeout_seconds)
+        response.raise_for_status()
+        payload = response.json()
+        batch = payload.get("records", [])
+        if not isinstance(batch, list):
+            break
+        raw_records.extend(batch)
+        total = payload.get("total")
+        if len(batch) < PAGE_SIZE or (isinstance(total, int) and len(raw_records) >= total):
+            break
+    return normalize_records(raw_records)
+
+
 async def fetch_official_mandi_prices(
     *,
     settings: Settings,
     state: str,
     commodity: str,
     markets: list[str],
+    client: httpx.AsyncClient | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> OfficialMandiPriceResponse:
     if not settings.official_mandi_data_configured:
         raise HTTPException(status_code=503, detail="Official mandi data is not configured")
 
     url = f"{DATA_GOV_BASE_URL}/{settings.data_gov_in_resource_id}"
-    params: dict[str, str | int] = {
-        "api-key": settings.data_gov_in_api_key,
-        "format": "json",
-        "limit": 1000,
-        # data.gov.in exposes the State field as a keyword field; the
-        # `.keyword` filter avoids a broad/empty query on this resource.
-        "filters[state.keyword]": state,
-        "filters[commodity]": commodity,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds, transport=transport) as client:
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-            payload = response.json()
-    except (httpx.HTTPError, ValueError) as error:
-        raise HTTPException(status_code=502, detail="Official mandi data source is unavailable") from error
+    cache_key = (settings.data_gov_in_resource_id, state.casefold(), commodity.casefold())
+    use_cache = transport is None and settings.market_data_ttl_seconds > 0
 
-    records = normalize_records(payload.get("records", []))
-    requested = {_market_key(market) for market in markets}
-    if requested:
-        records = [record for record in records if _market_key(record.market) in requested]
+    records: list[OfficialMandiPrice] | None = None
+    if use_cache:
+        now = monotonic()
+        cached = _market_cache.get(cache_key)
+        if cached and now < cached[0]:
+            records = cached[1]
 
-    latest = max((record.arrival_date for record in records), default=None)
-    stale = latest is None or (date.today() - latest).days > 2
+    if records is None:
+        async with _market_cache_lock:
+            now = monotonic()
+            cached = _market_cache.get(cache_key) if use_cache else None
+            if cached and now < cached[0]:
+                records = cached[1]
+            else:
+                try:
+                    async with _resolve_client(settings, client, transport) as active_client:
+                        records = await _fetch_all_pages(
+                            client=active_client,
+                            url=url,
+                            settings=settings,
+                            state=state,
+                            commodity=commodity,
+                        )
+                except (httpx.HTTPError, ValueError) as error:
+                    raise HTTPException(status_code=502, detail="Official mandi data source is unavailable") from error
+                if use_cache:
+                    _market_cache[cache_key] = (monotonic() + settings.market_data_ttl_seconds, records)
+
+    requested = {market_key(market) for market in markets if market.strip()}
+    filtered = [record for record in records if market_key(record.market) in requested] if requested else list(records)
+
+    latest = max((record.arrival_date for record in filtered), default=None)
+    today_ist = datetime.now(IST_ZONE).date()
+    stale = latest is None or (today_ist - latest).days > 2
     return OfficialMandiPriceResponse(
         data_status="official_daily",
         is_live=False,
@@ -94,14 +171,15 @@ async def fetch_official_mandi_prices(
         fetched_at=datetime.now(timezone.utc),
         latest_arrival_date=latest,
         stale=stale,
-        records=records,
+        records=filtered,
     )
 
 
-def _market_key(value: str) -> str:
+def market_key(value: str) -> str:
     """Match user-facing mandi names with AGMARKNET's APMC-prefixed names."""
-    normalized = " ".join(value.casefold().replace("-", " ").split())
-    for prefix in ("apmc ", "market committee ", "agricultural produce market committee "):
+    cleaned = re.sub(r"[-.,/()]+", " ", value.casefold())
+    normalized = " ".join(cleaned.split())
+    for prefix in ("agricultural produce market committee ", "apmc ", "market committee "):
         if normalized.startswith(prefix):
-            normalized = normalized[len(prefix):]
-    return normalized.removesuffix(" market").strip()
+            normalized = normalized[len(prefix) :]
+    return normalized.removesuffix(" market").removesuffix(" apmc").strip()

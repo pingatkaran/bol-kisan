@@ -174,6 +174,19 @@ test("no-speech explains the locale and focuses language recovery", async ({ pag
   await expect(page.getByRole("button", { name: "Try microphone again" })).toBeVisible();
 });
 
+test("Marathi sample question extracts all fields directly into review", async ({ page }) => {
+  await page.goto("/");
+  const language = page.getByLabel("Language");
+  await expect(language).toBeEnabled();
+  await language.selectOption("mr-IN");
+  await page.getByRole("button", { name: "नमुना प्रश्न वापरा" }).click();
+  await expect(page.getByRole("heading", { name: "माहिती तपासा" })).toBeVisible();
+  await expect(page.getByLabel("पीक")).toHaveValue("onion");
+  await expect(page.getByLabel("प्रमाण")).toHaveValue("10");
+  await expect(page.getByLabel("पहिली मंडी")).toHaveValue("akola");
+  await expect(page.getByLabel("दुसरी मंडी")).toHaveValue("washim");
+});
+
 test("captures submission screenshots", async ({ page }) => {
   const screenshotDir = path.resolve("../docs/screenshots");
   await page.setViewportSize({ width: 390, height: 844 });

@@ -2,7 +2,9 @@ import type { CompareResponse, DataMode, DemoData, DraftRequest } from "../types
 
 export interface HealthResponse {
   status: "ok";
+  demo_data_available?: boolean;
   optional_tts_configured: boolean;
+  official_mandi_data_configured?: boolean;
 }
 
 export interface IndianVoice {
@@ -20,6 +22,16 @@ export interface VoiceCatalogResponse {
   default_voice_ids: Record<string, string>;
 }
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function parseError(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { detail?: string | Array<{ msg: string }> };
@@ -33,19 +45,19 @@ async function parseError(response: Response): Promise<string> {
 
 export async function getDemoData(signal?: AbortSignal): Promise<DemoData> {
   const response = await fetch("/api/demo-data", { signal });
-  if (!response.ok) throw new Error(await parseError(response));
+  if (!response.ok) throw new ApiError(await parseError(response), response.status);
   return response.json() as Promise<DemoData>;
 }
 
 export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   const response = await fetch("/health", { signal });
-  if (!response.ok) throw new Error(await parseError(response));
+  if (!response.ok) throw new ApiError(await parseError(response), response.status);
   return response.json() as Promise<HealthResponse>;
 }
 
 export async function getIndianVoices(signal?: AbortSignal): Promise<VoiceCatalogResponse> {
   const response = await fetch("/api/voices", { signal });
-  if (!response.ok) throw new Error(await parseError(response));
+  if (!response.ok) throw new ApiError(await parseError(response), response.status);
   return response.json() as Promise<VoiceCatalogResponse>;
 }
 
@@ -64,6 +76,6 @@ export async function compareMandis(draft: DraftRequest, mode: DataMode, signal?
     }),
     signal,
   });
-  if (!response.ok) throw new Error(await parseError(response));
+  if (!response.ok) throw new ApiError(await parseError(response), response.status);
   return response.json() as Promise<CompareResponse>;
 }

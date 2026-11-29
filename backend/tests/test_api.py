@@ -1,14 +1,16 @@
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 
 import httpx
 from fastapi.testclient import TestClient
 
+from app.api.routes import clear_rate_limits
+from app.core.config import Settings, get_settings
 from app.main import app
-from app.core.config import Settings
-from app.schemas.comparison import TTSRequest
-from app.services.tts import build_cartesia_payload
-from app.services.market_data import fetch_official_mandi_prices
+from app.schemas.comparison import CompareRequest, TTSRequest
+from app.services.comparison import compare_live_mandis
+from app.services.market_data import clear_market_cache, fetch_official_mandi_prices
+from app.services.tts import build_cartesia_payload, clear_tts_caches, list_indian_voices, synthesize_with_cartesia
 
 
 client = TestClient(app)
@@ -33,6 +35,15 @@ def test_health_reports_demo_and_optional_tts_state() -> None:
     assert response.json()["official_mandi_data_configured"] is False
 
 
+def test_demo_data_endpoint_exposes_crops_and_mandis() -> None:
+    response = client.get("/api/demo-data")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["dataset_status"] == "demo"
+    assert len(body["crops"]) >= 3
+    assert len(body["mandis"]) >= 3
+
+
 def test_golden_onion_comparison() -> None:
     response = client.post("/api/compare", json=valid_payload())
     assert response.status_code == 200
@@ -51,6 +62,16 @@ def test_kg_is_converted_to_quintals() -> None:
     response = client.post("/api/compare", json=payload)
     assert response.status_code == 200
     assert response.json()["quantity"]["quintals"] == "10"
+
+
+def test_quantity_above_max_quintals_is_rejected() -> None:
+    payload = valid_payload()
+    payload.update(quantity=1001, quantity_unit="quintal")
+    assert client.post("/api/compare", json=payload).status_code == 422
+
+    kg_payload = valid_payload()
+    kg_payload.update(quantity=100001, quantity_unit="kg")
+    assert client.post("/api/compare", json=kg_payload).status_code == 422
 
 
 def test_confirmation_is_required() -> None:
@@ -80,6 +101,14 @@ def test_unknown_crop_is_safe() -> None:
     assert response.json()["detail"] == "Crop is not available in the demo dataset"
 
 
+def test_unknown_mandi_is_rejected_safely() -> None:
+    payload = valid_payload()
+    payload["mandi_b_id"] = "nagpur"
+    response = client.post("/api/compare", json=payload)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Mandi is not available in the demo dataset"
+
+
 def test_higher_price_does_not_create_a_false_winner_when_net_is_tied() -> None:
     payload = valid_payload()
     payload["crop_id"] = "tomato"
@@ -105,6 +134,12 @@ def test_cartesia_payload_matches_current_bytes_contract() -> None:
     assert payload["voice"] == "voice-id"
     assert payload["locale"] == "mr-IN"
     assert payload["output_format"]["container"] == "wav"
+
+
+def test_cartesia_mp3_payload_uses_compressed_bitrate() -> None:
+    settings = Settings(cartesia_api_key="secret")
+    payload = build_cartesia_payload(TTSRequest(text="नमस्कार", language="mr-IN", audio_format="mp3"), settings)
+    assert payload["output_format"] == {"container": "mp3", "sample_rate": 44100, "bit_rate": 64000}
 
 
 def test_cartesia_uses_locale_default_without_configured_voice() -> None:
@@ -188,3 +223,321 @@ def test_official_market_data_is_normalized_and_labelled_daily() -> None:
     assert result.stale is False
     assert result.records[0].modal_price_per_quintal_inr == 1350
     assert result.records[0].market == "APMC Akola"
+
+
+def test_compare_live_selects_newest_arrival_not_oldest() -> None:
+    today = date.today()
+    older = (today - timedelta(days=2)).strftime("%d/%m/%Y")
+    today_str = today.strftime("%d/%m/%Y")
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "state": "Maharashtra",
+                        "district": "Akola",
+                        "market": "Akola",
+                        "commodity": "Onion",
+                        "variety": "Red",
+                        "grade": "FAQ",
+                        "arrival_date": older,
+                        "min_price": "800",
+                        "max_price": "1000",
+                        "modal_price": "900",
+                    },
+                    {
+                        "state": "Maharashtra",
+                        "district": "Akola",
+                        "market": "APMC Akola",
+                        "commodity": "Onion",
+                        "variety": "Other",
+                        "grade": "FAQ",
+                        "arrival_date": today_str,
+                        "min_price": "1400",
+                        "max_price": "1800",
+                        "modal_price": "1600",
+                    },
+                    {
+                        "state": "Maharashtra",
+                        "district": "Washim",
+                        "market": "Washim",
+                        "commodity": "Onion",
+                        "variety": "Local",
+                        "grade": "FAQ",
+                        "arrival_date": today_str,
+                        "min_price": "1700",
+                        "max_price": "2000",
+                        "modal_price": "1850",
+                    },
+                ]
+            },
+        )
+
+    request = CompareRequest(
+        crop_id="onion",
+        quantity=10,
+        quantity_unit="quintal",
+        mandi_a_id="akola",
+        mandi_b_id="washim",
+        confirmed_by_user=True,
+        data_mode="live",
+    )
+    result = asyncio.run(
+        compare_live_mandis(
+            request,
+            settings=Settings(data_gov_in_api_key="test-key"),
+            transport=httpx.MockTransport(handler),
+        )
+    )
+    assert result.data_status == "official_daily"
+    assert result.results[0].price_per_quintal_inr == 1600
+    assert result.results[0].variety == "Other"
+    assert result.results[0].arrival_date == today
+    assert result.results[1].price_per_quintal_inr == 1850
+    assert result.recommended_mandi_id == "washim"
+
+
+def test_compare_live_rejects_unknown_mandi_missing_market_and_stale_data() -> None:
+    stale_day = (date.today() - timedelta(days=5)).strftime("%d/%m/%Y")
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "state": "Maharashtra",
+                        "district": "Akola",
+                        "market": "Akola",
+                        "commodity": "Onion",
+                        "variety": "Other",
+                        "grade": "FAQ",
+                        "arrival_date": stale_day,
+                        "min_price": "1000",
+                        "max_price": "1200",
+                        "modal_price": "1100",
+                    },
+                    {
+                        "state": "Maharashtra",
+                        "district": "Washim",
+                        "market": "Washim",
+                        "commodity": "Onion",
+                        "variety": "Other",
+                        "grade": "FAQ",
+                        "arrival_date": stale_day,
+                        "min_price": "1100",
+                        "max_price": "1300",
+                        "modal_price": "1200",
+                    },
+                ]
+            },
+        )
+
+    bad_mandi = CompareRequest(
+        crop_id="onion",
+        quantity=10,
+        quantity_unit="quintal",
+        mandi_a_id="akola",
+        mandi_b_id="nagpur",
+        confirmed_by_user=True,
+        data_mode="live",
+    )
+    try:
+        asyncio.run(compare_live_mandis(bad_mandi, settings=Settings(data_gov_in_api_key="test-key")))
+        assert False, "Expected HTTPException for unknown mandi"
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 404
+
+    stale_request = CompareRequest(
+        crop_id="onion",
+        quantity=10,
+        quantity_unit="quintal",
+        mandi_a_id="akola",
+        mandi_b_id="washim",
+        confirmed_by_user=True,
+        data_mode="live",
+    )
+    try:
+        asyncio.run(
+            compare_live_mandis(
+                stale_request,
+                settings=Settings(data_gov_in_api_key="test-key"),
+                transport=httpx.MockTransport(handler),
+            )
+        )
+        assert False, "Expected HTTPException for stale records"
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 424
+
+    missing_market = CompareRequest(
+        crop_id="onion",
+        quantity=10,
+        quantity_unit="quintal",
+        mandi_a_id="akola",
+        mandi_b_id="amravati",
+        confirmed_by_user=True,
+        data_mode="live",
+    )
+    try:
+        asyncio.run(
+            compare_live_mandis(
+                missing_market,
+                settings=Settings(data_gov_in_api_key="test-key"),
+                transport=httpx.MockTransport(handler),
+            )
+        )
+        assert False, "Expected HTTPException for missing market"
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 424
+
+
+def test_official_market_data_caches_across_calls_and_paginates() -> None:
+    clear_market_cache()
+    today_str = date.today().strftime("%d/%m/%Y")
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        offset = int(request.url.params["offset"])
+        if offset == 0:
+            batch = [
+                {
+                    "state": "Maharashtra",
+                    "district": "Pune",
+                    "market": f"Pune {i}",
+                    "commodity": "Onion",
+                    "variety": "Other",
+                    "grade": "FAQ",
+                    "arrival_date": today_str,
+                    "min_price": "1000",
+                    "max_price": "1200",
+                    "modal_price": "1100",
+                }
+                for i in range(1000)
+            ]
+            return httpx.Response(200, json={"total": 1001, "records": batch})
+        return httpx.Response(
+            200,
+            json={
+                "total": 1001,
+                "records": [
+                    {
+                        "state": "Maharashtra",
+                        "district": "Akola",
+                        "market": "Akola",
+                        "commodity": "Onion",
+                        "variety": "Other",
+                        "grade": "FAQ",
+                        "arrival_date": today_str,
+                        "min_price": "1200",
+                        "max_price": "1400",
+                        "modal_price": "1300",
+                    }
+                ],
+            },
+        )
+
+    settings = Settings(data_gov_in_api_key="test-key", market_data_ttl_seconds=60)
+
+    async def run() -> tuple[int, int]:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as pooled:
+            first = await fetch_official_mandi_prices(
+                settings=settings,
+                state="Maharashtra",
+                commodity="Onion",
+                markets=["Akola"],
+                client=pooled,
+            )
+            second = await fetch_official_mandi_prices(
+                settings=settings,
+                state="Maharashtra",
+                commodity="Onion",
+                markets=["Akola"],
+                client=pooled,
+            )
+            return first.records[0].modal_price_per_quintal_inr, second.records[0].modal_price_per_quintal_inr
+
+    first_price, second_price = asyncio.run(run())
+    assert first_price == 1300
+    assert second_price == 1300
+    assert calls == 2
+    clear_market_cache()
+
+
+def test_cartesia_voices_and_tts_routes_with_caching_and_rate_limit() -> None:
+    clear_tts_caches()
+    clear_rate_limits()
+    voice_calls = 0
+    tts_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal voice_calls, tts_calls
+        if request.url.path == "/voices":
+            voice_calls += 1
+            if request.url.params.get("starting_after") == "p2":
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [
+                            {"id": "v-in-2", "name": "Aarav", "country": "IN", "language": "en", "gender": "male"},
+                        ],
+                        "has_more": False,
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "v-us", "name": "Bob", "country": "US", "language": "en"},
+                        {"id": "v-in-1", "name": "Sneha", "country": "IN", "language": "hi", "tagline": "Warm"},
+                    ],
+                    "has_more": True,
+                    "next_page": "p2",
+                },
+            )
+        tts_calls += 1
+        return httpx.Response(200, content=b"ID3-MP3-AUDIO")
+
+    settings = Settings(cartesia_api_key="test-key", rate_limit_requests_per_minute=2)
+
+    async def verify_services() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as pooled:
+            voices = await list_indian_voices(settings, client=pooled)
+            cached_voices = await list_indian_voices(settings, client=pooled)
+            assert [voice.id for voice in voices] == ["v-in-1", "v-in-2"]
+            assert len(cached_voices) == 2
+            assert voice_calls == 2
+
+            req = TTSRequest(text="Namaste", language="hi-IN", audio_format="mp3")
+            audio_a = await synthesize_with_cartesia(req, settings, client=pooled)
+            audio_b = await synthesize_with_cartesia(req, settings, client=pooled)
+            assert audio_a == b"ID3-MP3-AUDIO"
+            assert audio_b == b"ID3-MP3-AUDIO"
+            assert tts_calls == 1
+
+    asyncio.run(verify_services())
+
+    app.dependency_overrides[get_settings] = lambda: settings
+    try:
+        with TestClient(app) as route_client:
+            voices_resp = route_client.get("/api/voices")
+            assert voices_resp.status_code == 200
+            assert voices_resp.json()["count"] == 2
+
+            tts_resp_1 = route_client.post("/api/tts", json={"text": "Namaste", "language": "hi-IN", "audio_format": "mp3"})
+            assert tts_resp_1.status_code == 200
+            assert tts_resp_1.headers["content-type"].startswith("audio/mpeg")
+            assert "max-age=3600" in tts_resp_1.headers["cache-control"]
+
+            tts_resp_2 = route_client.post("/api/tts", json={"text": "Namaste", "language": "hi-IN", "audio_format": "mp3"})
+            assert tts_resp_2.status_code == 200
+
+            rate_limited = route_client.post("/api/tts", json={"text": "Namaste", "language": "hi-IN", "audio_format": "mp3"})
+            assert rate_limited.status_code == 429
+    finally:
+        app.dependency_overrides.clear()
+        clear_tts_caches()
+        clear_rate_limits()

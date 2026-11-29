@@ -67,4 +67,36 @@ describe("useSpeechRecognition", () => {
     act(() => instance.onerror?.({ error: "network" }));
     expect(result.current.error).toBe("network");
   });
+
+  it("joins continuous segments and stops listening once all results are final", () => {
+    FakeRecognition.instances = [];
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: FakeRecognition });
+    const onFinal = vi.fn();
+    const { result } = renderHook(() => useSpeechRecognition("en-IN", onFinal));
+    act(() => result.current.start());
+    const instance = FakeRecognition.instances[0];
+
+    act(() => {
+      instance.onresult?.({
+        results: [
+          { 0: { transcript: "Compare onion" }, isFinal: true },
+          { 0: { transcript: "ten quintals" }, isFinal: false },
+        ],
+      });
+    });
+    expect(onFinal).not.toHaveBeenCalled();
+    expect(result.current.isListening).toBe(true);
+
+    act(() => {
+      instance.onresult?.({
+        results: [
+          { 0: { transcript: "Compare onion" }, isFinal: true },
+          { 0: { transcript: "ten quintals Akola and Washim" }, isFinal: true },
+        ],
+      });
+    });
+    expect(onFinal).toHaveBeenCalledWith("Compare onion ten quintals Akola and Washim");
+    expect(instance.stop).toHaveBeenCalledTimes(1);
+    expect(result.current.isListening).toBe(false);
+  });
 });

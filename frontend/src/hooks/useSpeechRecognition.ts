@@ -33,6 +33,13 @@ declare global {
 
 export type SpeechRecognitionError = "permission" | "no-speech" | "audio-capture" | "network" | "language" | "unclear";
 
+function detachHandlers(recognition: Recognition) {
+  recognition.onresult = null;
+  recognition.onerror = null;
+  recognition.onend = null;
+  recognition.onnomatch = null;
+}
+
 export function useSpeechRecognition(language: SpeechLanguage, onFinal: (transcript: string) => void) {
   const recognitionRef = useRef<Recognition | null>(null);
   const sessionRef = useRef(0);
@@ -50,11 +57,12 @@ export function useSpeechRecognition(language: SpeechLanguage, onFinal: (transcr
     const recognition = recognitionRef.current;
     recognitionRef.current = null;
     if (recognition) {
-      recognition.onresult = null;
-      recognition.onerror = null;
-      recognition.onend = null;
-      recognition.onnomatch = null;
-      recognition.stop();
+      detachHandlers(recognition);
+      try {
+        recognition.stop();
+      } catch {
+        // Ignore browser stop errors if recognition already halted.
+      }
     }
     setIsListening(false);
   }, []);
@@ -65,11 +73,12 @@ export function useSpeechRecognition(language: SpeechLanguage, onFinal: (transcr
     const previous = recognitionRef.current;
     sessionRef.current += 1;
     if (previous) {
-      previous.onresult = null;
-      previous.onerror = null;
-      previous.onend = null;
-      previous.onnomatch = null;
-      previous.abort();
+      detachHandlers(previous);
+      try {
+        previous.abort();
+      } catch {
+        // Ignore stale abort errors.
+      }
     }
     const session = sessionRef.current;
     setError(null);
@@ -82,25 +91,46 @@ export function useSpeechRecognition(language: SpeechLanguage, onFinal: (transcr
     let bestTranscript = "";
     let delivered = false;
     let failed = false;
+
+    const finalizeDelivery = (transcript: string) => {
+      if (delivered || session !== sessionRef.current) return;
+      delivered = true;
+      sessionRef.current += 1;
+      recognitionRef.current = null;
+      detachHandlers(recognition);
+      try {
+        recognition.stop();
+      } catch {
+        // Ignore if already ended.
+      }
+      setIsListening(false);
+      callbackRef.current(transcript);
+    };
+
     recognition.onresult = (event) => {
-      if (session !== sessionRef.current) return;
+      if (session !== sessionRef.current || delivered) return;
       const results = Array.from(event.results);
-      const finalResult = results.find((result) => result.isFinal);
-      bestTranscript = (finalResult?.[0]?.transcript ?? results.at(-1)?.[0]?.transcript ?? "").trim();
-      if (finalResult && bestTranscript) {
-        delivered = true;
-        callbackRef.current(bestTranscript);
+      bestTranscript = results
+        .map((item) => item[0]?.transcript ?? "")
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const allSettledFinal = results.length > 0 && results.every((item) => item.isFinal);
+      if (allSettledFinal && bestTranscript) {
+        finalizeDelivery(bestTranscript);
       }
     };
     recognition.onerror = (event) => {
       if (session !== sessionRef.current) return;
       failed = true;
+      recognitionRef.current = null;
       setError(mapRecognitionError(event.error));
       setIsListening(false);
     };
     recognition.onnomatch = () => {
       if (session !== sessionRef.current) return;
       failed = true;
+      recognitionRef.current = null;
       setError("unclear");
       setIsListening(false);
     };
@@ -109,18 +139,28 @@ export function useSpeechRecognition(language: SpeechLanguage, onFinal: (transcr
       recognitionRef.current = null;
       setIsListening(false);
       if (!failed && !delivered) {
-        if (bestTranscript) callbackRef.current(bestTranscript);
+        if (bestTranscript) finalizeDelivery(bestTranscript);
         else setError("no-speech");
       }
     };
     recognitionRef.current = recognition;
-    recognition.start();
-    setIsListening(true);
+    try {
+      recognition.start();
+      setIsListening(true);
+    } catch {
+      recognitionRef.current = null;
+      setError("audio-capture");
+      setIsListening(false);
+    }
   }, [language]);
 
   useEffect(() => () => {
     sessionRef.current += 1;
-    recognitionRef.current?.abort();
+    try {
+      recognitionRef.current?.abort();
+    } catch {
+      // Ignore unmount abort errors.
+    }
   }, []);
 
   return { supported, isListening, error, start, stop };

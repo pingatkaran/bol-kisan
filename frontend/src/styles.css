@@ -20,9 +20,20 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--cream); }
-button, select, input { font: inherit; }
+button, select, input { font: inherit; font-size: max(1rem, 1em); }
 button, select { cursor: pointer; }
 button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid #1676d2; outline-offset: 3px; }
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
 
 .app-shell { min-height: 100vh; display: flex; flex-direction: column; }
 .topbar { min-height: 72px; display: flex; align-items: center; justify-content: space-between; padding: 12px clamp(18px, 5vw, 72px); background: var(--paper); border-bottom: 1px solid var(--line); overflow: hidden; }
@@ -105,7 +116,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .market-card.recommended { border: 2px solid var(--green-600); background: #f2f8f1; }
 .market-title { display: flex; justify-content: space-between; align-items: center; }
 .market-title h2 { margin: 0; font-size: 1.45rem; }
-.market-title span { width: 31px; height: 31px; display: grid; place-items: center; color: #fff; border-radius: 50%; background: var(--green-600); }
+.market-title .recommended-mark { width: 31px; height: 31px; display: grid; place-items: center; color: #fff; border-radius: 50%; background: var(--green-600); }
 .market-card dl { margin: 18px 0 0; }
 .market-card dl div { padding: 11px 0; display: flex; justify-content: space-between; gap: 18px; border-bottom: 1px solid #e7e4dc; }
 .market-card dt { color: var(--ink-muted); }
