@@ -1,4 +1,4 @@
-import type { CompareResponse, DemoData, DraftRequest } from "../types";
+import type { CompareResponse, DataMode, DemoData, DraftRequest } from "../types";
 
 export interface HealthResponse {
   status: "ok";
@@ -49,7 +49,7 @@ export async function getIndianVoices(signal?: AbortSignal): Promise<VoiceCatalo
   return response.json() as Promise<VoiceCatalogResponse>;
 }
 
-export async function compareMandis(draft: DraftRequest, signal?: AbortSignal): Promise<CompareResponse> {
+export async function compareMandis(draft: DraftRequest, mode: DataMode, signal?: AbortSignal): Promise<CompareResponse> {
   const response = await fetch("/api/compare", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -60,6 +60,7 @@ export async function compareMandis(draft: DraftRequest, signal?: AbortSignal): 
       mandi_a_id: draft.mandi_a_id,
       mandi_b_id: draft.mandi_b_id,
       confirmed_by_user: true,
+      data_mode: mode,
     }),
     signal,
   });

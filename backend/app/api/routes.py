@@ -8,7 +8,7 @@ from app.schemas.comparison import (
     TTSRequest,
     VoiceCatalogResponse,
 )
-from app.services.comparison import compare_mandis, load_demo_data
+from app.services.comparison import compare_live_mandis, compare_mandis, load_demo_data
 from app.services.market_data import fetch_official_mandi_prices
 
 
@@ -21,7 +21,9 @@ def demo_data() -> dict:
 
 
 @router.post("/compare", response_model=CompareResponse)
-def compare(request: CompareRequest) -> CompareResponse:
+async def compare(request: CompareRequest) -> CompareResponse:
+    if request.data_mode == "live":
+        return await compare_live_mandis(request)
     return compare_mandis(request)
 
 

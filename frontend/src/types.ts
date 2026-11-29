@@ -2,6 +2,7 @@ export type Language = "en" | "hi" | "mr";
 export type SpeechLanguage = `${string}-IN`;
 export type QuantityUnit = "quintal" | "kg";
 export type ConversationStep = "welcome" | "clarify" | "review" | "confirm" | "loading" | "result" | "error";
+export type DataMode = "demo" | "live";
 
 export interface Labels {
   en: string;
@@ -59,7 +60,7 @@ export interface MandiResult {
 }
 
 export interface CompareResponse {
-  data_status: "demo";
+  data_status: "demo" | "official_daily";
   is_live: false;
   dataset_version: string;
   prepared_at: string;
@@ -71,4 +72,8 @@ export interface CompareResponse {
   outcome: "recommendation" | "tie";
   disclaimer: string;
   excluded_costs: string[];
+  source_name?: string;
+  latest_arrival_date?: string;
+  stale?: boolean;
+  price_basis?: string;
 }

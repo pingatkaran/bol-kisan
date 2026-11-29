@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 QuantityUnit = Literal["quintal", "kg"]
+DataMode = Literal["demo", "live"]
 
 
 class CompareRequest(BaseModel):
@@ -15,6 +16,7 @@ class CompareRequest(BaseModel):
     mandi_a_id: str = Field(min_length=1, max_length=50)
     mandi_b_id: str = Field(min_length=1, max_length=50)
     confirmed_by_user: Literal[True]
+    data_mode: DataMode = "demo"
 
     @model_validator(mode="after")
     def mandis_must_differ(self) -> "CompareRequest":
@@ -56,7 +58,7 @@ class MandiResult(BaseModel):
 
 
 class CompareResponse(BaseModel):
-    data_status: Literal["demo"]
+    data_status: Literal["demo", "official_daily"]
     is_live: Literal[False]
     dataset_version: str
     prepared_at: str
@@ -68,6 +70,10 @@ class CompareResponse(BaseModel):
     outcome: Literal["recommendation", "tie"]
     disclaimer: str
     excluded_costs: list[str]
+    source_name: str | None = None
+    latest_arrival_date: date | None = None
+    stale: bool = False
+    price_basis: str | None = None
 
 
 class TTSRequest(BaseModel):

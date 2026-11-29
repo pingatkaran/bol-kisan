@@ -7,7 +7,7 @@ import { compareMandis, getDemoData, getHealth, getIndianVoices } from "./servic
 import type { IndianVoice } from "./services/api";
 import { parseTranscript } from "./services/parser";
 import { detectSpeechLanguage, indianSpeechLanguages, initialSpeechLanguage, uiLanguageForSpeech } from "./speechLanguages";
-import type { CompareResponse, ConversationStep, DemoData, DraftRequest, Language, SpeechLanguage } from "./types";
+import type { CompareResponse, ConversationStep, DataMode, DemoData, DraftRequest, Language, SpeechLanguage } from "./types";
 
 const emptyDraft: DraftRequest = {
   crop_id: "",
@@ -30,6 +30,7 @@ type ClarificationFieldName = "crop_id" | "quantity" | "quantity_unit" | "mandi_
 
 function App() {
   const [language, setLanguage] = useState<Language>("en");
+  const [dataMode, setDataMode] = useState<DataMode>("demo");
   const [speechSelection, setSpeechSelection] = useState<"auto" | SpeechLanguage>("auto");
   const [detectedSpeechLanguage, setDetectedSpeechLanguage] = useState<SpeechLanguage>(initialSpeechLanguage);
   const [step, setStep] = useState<ConversationStep>("welcome");
@@ -225,7 +226,7 @@ function App() {
     setStep("loading");
     setMessage("");
     try {
-      const response = await compareMandis(draft, controller.signal);
+      const response = await compareMandis(draft, dataMode, controller.signal);
       if (session !== requestSession.current) return;
       setResult(response);
       setStep("result");
@@ -277,6 +278,13 @@ function App() {
           <span>Bol Kisan</span>
         </a>
         <div className="header-controls">
+          <label className="mode-control">
+            <span>{copy.dataMode}</span>
+            <select value={dataMode} onChange={(event) => setDataMode(event.target.value as DataMode)}>
+              <option value="demo">{copy.demoMode}</option>
+              <option value="live" disabled={!enhancedTtsConfigured && false}>{copy.liveMode}</option>
+            </select>
+          </label>
           {enhancedTtsConfigured && voices.length > 0 && (
             <label className="voice-control">
               <span>{copy.voice}</span>
@@ -310,7 +318,9 @@ function App() {
         </div>
       </header>
 
-      <div className="demo-ribbon" role="status">{copy.demoBadge}</div>
+      <div className={`demo-ribbon ${dataMode === "live" ? "live-ribbon" : ""}`} role="status">
+        {dataMode === "live" ? copy.liveBadge : copy.demoBadge}
+      </div>
       {synthesis.playbackError && <p className="audio-warning" role="alert">{copy.playbackError}</p>}
 
       <main id="main" className="main-content" ref={mainRef}>
@@ -571,8 +581,9 @@ function ResultView({
       </div>
 
       <div className="trust-note">
-        <strong>{copy.demoBadge}</strong>
-        <p>{copy.reminder}</p>
+        <strong>{result.data_status === "official_daily" ? copy.liveBadge : copy.demoBadge}</strong>
+        <p>{result.data_status === "official_daily" ? `${copy.liveSource} ${result.latest_arrival_date ?? ""}.` : copy.reminder}</p>
+        {result.data_status === "official_daily" && <p>{copy.reminder}</p>}
         <p>{copy.limits}</p>
       </div>
 
