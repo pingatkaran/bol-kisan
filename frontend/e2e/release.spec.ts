@@ -217,6 +217,36 @@ test("live upstream 502 shows actionable message and recovers via Use demo price
   await expect(page.getByRole("heading", { name: "Higher estimated net at Washim" })).toBeVisible();
 });
 
+test("header controls do not overflow or clip when voice catalog is loaded", async ({ page }) => {
+  await page.unroute("**/health");
+  await page.route("**/health", (route) =>
+    route.fulfill({ json: { status: "ok", optional_tts_configured: true, official_mandi_data_configured: true } }),
+  );
+  await page.route("**/api/voices", (route) =>
+    route.fulfill({
+      json: {
+        voices: [{ id: "v-1", name: "Krishna", language: "en", language_name: "Indian English", gender: "male", tagline: "Friendly Pal" }],
+        count: 1,
+        default_voice_ids: { "en-IN": "v-1" },
+      },
+    }),
+  );
+
+  for (const viewport of [{ width: 900, height: 800 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await expect(page.getByLabel("Voice")).toBeVisible();
+    const fitsViewport = await page.evaluate(() => {
+      const langRect = document.querySelector(".language-control select")?.getBoundingClientRect();
+      return (
+        document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+        Boolean(langRect && langRect.right <= document.documentElement.clientWidth + 1)
+      );
+    });
+    expect(fitsViewport).toBe(true);
+  }
+});
+
 test("captures submission screenshots", async ({ page }) => {
   const screenshotDir = path.resolve("../docs/screenshots");
   await page.setViewportSize({ width: 390, height: 844 });
