@@ -43,7 +43,6 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .language-control, .voice-control, .mode-control { display: flex; align-items: center; gap: 8px; font-weight: 700; white-space: nowrap; max-width: 100%; }
 .language-control select, .voice-control select, .mode-control select { min-height: 44px; min-width: 0; max-width: 100%; border: 1px solid #9da69f; border-radius: 10px; padding: 8px 34px 8px 12px; color: var(--green-900); background: #fff; text-overflow: ellipsis; }
 .voice-control select { width: min(280px, 32vw); }
-.language-control select { max-width: min(260px, 100%); }
 .demo-ribbon { padding: 8px 16px; text-align: center; letter-spacing: .08em; font-weight: 700; font-size: .82rem; color: #2d280d; background: var(--yellow); }
 .live-ribbon { color: #fff; background: var(--green-700); }
 .audio-warning { margin: 0; padding: 10px 20px; text-align: center; color: #702d1d; background: #f9dfd7; }
