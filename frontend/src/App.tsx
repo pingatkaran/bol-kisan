@@ -42,8 +42,19 @@ function App() {
   const [selectedVoiceId, setSelectedVoiceId] = useState("");
   const [clarifyField, setClarifyField] = useState<ClarificationFieldName>("crop_id");
   const requestController = useRef<AbortController | null>(null);
+  const requestSession = useRef(0);
+  const resultSpeechTimer = useRef<number | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const [validationAttempted, setValidationAttempted] = useState(false);
   const copy = t(language);
   const activeSpeechLanguage = speechSelection === "auto" ? detectedSpeechLanguage : speechSelection;
+
+  useEffect(() => {
+    if (step === "welcome") return;
+    window.requestAnimationFrame(() => {
+      mainRef.current?.querySelector<HTMLElement>("[data-step-heading]")?.focus();
+    });
+  }, [step]);
 
   const loadData = useCallback(async () => {
     try {
@@ -151,6 +162,7 @@ function App() {
       ...(field === "quantity_unit" ? { quantity_unit_confirmed: true } : {}),
     }));
     setMessage("");
+    setValidationAttempted(false);
   }
 
   function changeSpeechLanguage(value: "auto" | SpeechLanguage) {
@@ -163,10 +175,12 @@ function App() {
 
   function useSample() {
     if (!data) return;
+    recognition.stop();
     handleTranscript(samples[language]);
   }
 
   function openManualEntry() {
+    recognition.stop();
     setDraft((current) => ({ ...current, quantity_unit_confirmed: true }));
     setMessage("");
     setStep("review");
@@ -186,6 +200,8 @@ function App() {
   function reviewDraft() {
     if (!isDraftValid) {
       setMessage(copy.required);
+      setValidationAttempted(true);
+      window.requestAnimationFrame(() => document.getElementById(firstInvalidFieldId(draft))?.focus());
       return;
     }
     setMessage("");
@@ -196,15 +212,19 @@ function App() {
   async function submitComparison() {
     synthesis.stop();
     requestController.current?.abort();
+    requestSession.current += 1;
+    const session = requestSession.current;
     const controller = new AbortController();
     requestController.current = controller;
     setStep("loading");
     setMessage("");
     try {
       const response = await compareMandis(draft, controller.signal);
+      if (session !== requestSession.current) return;
       setResult(response);
       setStep("result");
-      window.setTimeout(() => {
+      resultSpeechTimer.current = window.setTimeout(() => {
+        if (session !== requestSession.current) return;
         const nextSpokenResult = buildSpokenResult(response, data, language, copy);
         synthesis.speak(nextSpokenResult, activeSpeechLanguage);
       }, 100);
@@ -216,12 +236,16 @@ function App() {
   }
 
   function restart() {
+    requestSession.current += 1;
     requestController.current?.abort();
+    if (resultSpeechTimer.current !== null) window.clearTimeout(resultSpeechTimer.current);
+    resultSpeechTimer.current = null;
     recognition.stop();
     synthesis.stop();
     setDraft(emptyDraft);
     setResult(null);
     setMessage("");
+    setValidationAttempted(false);
     setStep("welcome");
   }
 
@@ -240,7 +264,7 @@ function App() {
   }
 
   return (
-    <div className="app-shell" lang={activeSpeechLanguage}>
+    <div className="app-shell" lang={locales[language]}>
       <header className="topbar">
         <a className="brand" href="#main" aria-label="Bol Kisan home" onClick={restart}>
           <LeafMark />
@@ -282,7 +306,7 @@ function App() {
       <div className="demo-ribbon" role="status">{copy.demoBadge}</div>
       {synthesis.playbackError && <p className="audio-warning" role="alert">{copy.playbackError}</p>}
 
-      <main id="main" className="main-content">
+      <main id="main" className="main-content" ref={mainRef}>
         {step === "welcome" && (
           <section className="welcome-panel">
             <div className="hero-copy">
@@ -322,7 +346,7 @@ function App() {
             <div className="section-heading">
               <span className="step-number">1</span>
               <div>
-                <h1>{copy.reviewTitle}</h1>
+                <h1 data-step-heading tabIndex={-1}>{copy.reviewTitle}</h1>
                 <p>{copy.reviewHelp}</p>
               </div>
             </div>
@@ -337,7 +361,7 @@ function App() {
             <div className="form-grid">
               <label>
                 <span>{copy.crop}</span>
-                <select value={draft.crop_id} onChange={(event) => updateDraft("crop_id", event.target.value)}>
+                <select id="crop_id" aria-invalid={validationAttempted && !draft.crop_id} aria-describedby={validationAttempted && !draft.crop_id ? "review-error" : undefined} value={draft.crop_id} onChange={(event) => updateDraft("crop_id", event.target.value)}>
                   <option value="">—</option>
                   {data.crops.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
                 </select>
@@ -345,6 +369,9 @@ function App() {
               <label>
                 <span>{copy.quantity}</span>
                 <input
+                  id="quantity"
+                  aria-invalid={validationAttempted && Number(draft.quantity) <= 0}
+                  aria-describedby={validationAttempted && Number(draft.quantity) <= 0 ? "review-error" : undefined}
                   type="number"
                   inputMode="decimal"
                   min="0.01"
@@ -356,28 +383,28 @@ function App() {
               </label>
               <label>
                 <span>{copy.unit}</span>
-                <select value={draft.quantity_unit} onChange={(event) => updateDraft("quantity_unit", event.target.value)}>
+                <select id="quantity_unit" aria-invalid={validationAttempted && !draft.quantity_unit_confirmed} aria-describedby={validationAttempted && !draft.quantity_unit_confirmed ? "review-error" : undefined} value={draft.quantity_unit} onChange={(event) => updateDraft("quantity_unit", event.target.value)}>
                   <option value="quintal">{copy.quintal}</option>
                   <option value="kg">{copy.kg}</option>
                 </select>
               </label>
               <label>
                 <span>{copy.firstMandi}</span>
-                <select value={draft.mandi_a_id} onChange={(event) => updateDraft("mandi_a_id", event.target.value)}>
+                <select id="mandi_a_id" aria-invalid={validationAttempted && !draft.mandi_a_id} aria-describedby={validationAttempted && !draft.mandi_a_id ? "review-error" : undefined} value={draft.mandi_a_id} onChange={(event) => updateDraft("mandi_a_id", event.target.value)}>
                   <option value="">—</option>
                   {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
                 </select>
               </label>
               <label>
                 <span>{copy.secondMandi}</span>
-                <select value={draft.mandi_b_id} onChange={(event) => updateDraft("mandi_b_id", event.target.value)}>
+                <select id="mandi_b_id" aria-invalid={validationAttempted && (!draft.mandi_b_id || draft.mandi_a_id === draft.mandi_b_id)} aria-describedby={validationAttempted && (!draft.mandi_b_id || draft.mandi_a_id === draft.mandi_b_id) ? "review-error" : undefined} value={draft.mandi_b_id} onChange={(event) => updateDraft("mandi_b_id", event.target.value)}>
                   <option value="">—</option>
                   {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
                 </select>
               </label>
             </div>
 
-            {message && <p className="inline-message" role="alert">{message}</p>}
+            {message && <p id="review-error" className="inline-message" role="alert">{message}</p>}
             <div className="flow-actions">
               <button className="button ghost" onClick={restart}>{copy.restart}</button>
               <button className="button primary" onClick={reviewDraft}>{copy.continue}</button>
@@ -390,7 +417,7 @@ function App() {
             <div className="section-heading">
               <span className="step-number">1</span>
               <div>
-                <h1>{clarificationPrompt(clarifyField, copy)}</h1>
+                <h1 data-step-heading tabIndex={-1}>{clarificationPrompt(clarifyField, copy)}</h1>
                 <p>{copy.reviewHelp}</p>
               </div>
             </div>
@@ -413,7 +440,7 @@ function App() {
           <section className="flow-panel confirm-panel">
             <div className="section-heading">
               <span className="step-number">2</span>
-              <div><h1>{copy.confirmTitle}</h1></div>
+              <div><h1 data-step-heading tabIndex={-1}>{copy.confirmTitle}</h1></div>
             </div>
             <p className="confirmation-sentence">{confirmationText}</p>
             <div className="confirmation-actions">
@@ -427,13 +454,13 @@ function App() {
         {step === "loading" && (
           <section className="status-card" aria-live="polite">
             <div className="loader" aria-hidden="true" />
-            <h1>{copy.comparing}</h1>
+            <h1 data-step-heading tabIndex={-1}>{copy.comparing}</h1>
           </section>
         )}
 
         {step === "error" && (
           <section className="status-card" role="alert">
-            <h1>{copy.errorTitle}</h1>
+            <h1 data-step-heading tabIndex={-1}>{copy.errorTitle}</h1>
             <p>{message}</p>
             <div className="flow-actions">
               <button className="button secondary" onClick={() => setStep("review")}>{copy.correct}</button>
@@ -496,7 +523,7 @@ function ResultView({
       <div className="result-header">
         <div>
           <p className="eyebrow">{copy.resultTitle}</p>
-          <h1>{result.outcome === "tie" ? copy.tie : `${copy.higherAt} ${winner?.labels[language]}`}</h1>
+          <h1 data-step-heading tabIndex={-1}>{result.outcome === "tie" ? copy.tie : `${copy.higherAt} ${winner?.labels[language]}`}</h1>
           {result.outcome !== "tie" && (
             <p className="difference-line">{copy.difference} <strong>{formatMoney(result.net_difference_inr)}</strong></p>
           )}
@@ -557,6 +584,14 @@ function buildSpokenResult(result: CompareResponse, data: DemoData | null, langu
 
 function draftNeedsClarification(draft: DraftRequest) {
   return !draft.crop_id || !draft.quantity || Number(draft.quantity) <= 0 || !draft.quantity_unit_confirmed || !draft.mandi_a_id || !draft.mandi_b_id;
+}
+
+function firstInvalidFieldId(draft: DraftRequest) {
+  if (!draft.crop_id) return "crop_id";
+  if (!draft.quantity || Number(draft.quantity) <= 0) return "quantity";
+  if (!draft.quantity_unit_confirmed) return "quantity_unit";
+  if (!draft.mandi_a_id) return "mandi_a_id";
+  return "mandi_b_id";
 }
 
 function nextClarificationField(draft: DraftRequest): ClarificationFieldName | null {

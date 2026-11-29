@@ -1,65 +1,61 @@
-# Manual Test Checklist
+# Release Verification Report
 
-Record the browser, operating system, device or emulator, viewport, and result for each run.
+**Date:** 29 November 2026
 
-## Clean startup
+**Release:** `v1.0.0`
 
-- Clone into a new directory.
-- Confirm that no `.env` exists.
-- Run `docker compose up --build`.
-- Open `http://localhost:4173` and `http://localhost:8000/health`.
-- Confirm that the web app loads and the health response reports optional TTS as false.
+**Deployment:** <https://bol-kisan.onrender.com>
 
-## Core journey
+**Test host:** macOS, Apple Silicon
 
-- Select each language and verify that all visible workflow text changes.
-- Use the sample question.
-- Verify onion, 10 quintals, Akola, and Washim before confirming.
-- Choose correction and change the quantity. Confirm that no API call occurs before the final confirmation action.
-- Complete the golden comparison. Verify Akola net ₹11,500, Washim net ₹12,500, difference ₹1,000, and Washim recommendation.
-- Verify that the spoken amount matches the screen.
-- Stop and repeat speech output.
-- Start another comparison and confirm that the old result disappears.
+**Browser automation:** Google Chrome via Playwright, production Vite build
 
-## Input and recovery
+## Gate decision
 
-- Submit an incomplete manual form and verify the field message.
-- Select the same mandi twice and verify that comparison is blocked.
-- Enter 1,000 kg and verify that it is treated as 10 quintals.
-- Stop the backend after entering confirmed details. Verify that the error screen preserves the details and offers retry and correction.
-- Restart the backend and retry.
-- Start a request and immediately choose start again. Verify that a late response does not reopen the result.
+The engineering and reviewer-handoff gates pass. The application, tests, screenshots, narrated demo, PDF deck, Docker configuration, deployment configuration, and release documentation are complete. A physical Android microphone trial with regional speakers and a manual screen-reader session remain field-validation work; they are not represented as completed research.
 
-## Browser voice
+## Commands and actual results
 
-- In a supported Chromium browser, allow microphone access and speak the documented sample phrase.
-- Deny microphone access and verify the manual and sample paths remain available.
-- Test in a browser without recognition support and verify the visible fallback message.
-- Confirm that the microphone stops when recognition ends, the user stops it, or the workflow advances.
-- Confirm the selector contains all 22 scheduled Indian languages plus Indian English.
-- In automatic mode, speak or inject English, Hindi, Marathi, Tamil, Telugu, Kannada, Malayalam, Gujarati, Bengali, and Punjabi samples; verify the active speech locale changes to the detected language.
-- Manually select languages that share Devanagari or Perso-Arabic scripts and verify the recognition locale passed to the browser matches the selection.
-- Record recognition errors and corrections by browser, device, and language.
+| Check | Command | Result |
+|---|---|---|
+| Backend | `backend/.venv/bin/python -m pytest -q` | 13 passed; one upstream Starlette deprecation warning |
+| Frontend | `npm test -- --reporter=dot` | 23 passed across 5 files |
+| Lint | `npm run lint` | Passed |
+| Production build | `npm run build` | Passed; 35 modules transformed |
+| Browser E2E | `npm run test:e2e -- --reporter=line` | 11 passed in 20.7 seconds |
+| Production dependency audit | `npm audit --omit=dev` | 0 vulnerabilities |
+| Secret history scan | `gitleaks git . --redact` | 5 commits scanned; no leaks found |
+| PDF validation | `pdfinfo output/pdf/bol-kisan-pitch-deck.pdf` | 10 pages; 960 x 540; about 292 KB |
+| Video validation | `ffprobe output/video/bol-kisan-demo.mp4` | 149.43 seconds; 1280 x 720; H.264/AAC; about 3.9 MB |
 
-## Enhanced Indian voices
+## Browser evidence
 
-- With `CARTESIA_API_KEY` configured, confirm the voice selector loads and groups every India-native catalog voice by language.
-- Leave the selector on automatic and verify English, Hindi, and Marathi each produce audio with their locale-aware default.
-- Select one voice manually and verify it is retained for confirmation, result, and repeat playback.
-- Make the provider unavailable and verify the visible result remains intact and browser speech is attempted as a fallback.
+The deterministic Chrome suite verifies:
 
-## Responsive and accessible use
+- 23 Indian speech-recognition locale options plus automatic mode.
+- Automatic transcript-language switching without mislabelling English UI copy for screen readers.
+- Keyboard-only sample journey with focus moved to each new workflow heading.
+- Empty-form error focus, `aria-invalid`, and associated visible error text.
+- WCAG 2 A/AA automated scan on the completed result.
+- Permission-denied microphone recovery with the manual path preserved.
+- Delayed startup recovery representative of a Render cold start.
+- No horizontal overflow at 320 x 568, 390 x 844, 667 x 375 landscape, and 768 x 1024.
+- Actual mobile screenshots for welcome, review, confirmation, and result.
 
-- Test at 360 × 800, 768 × 1024, and desktop width.
-- Confirm there is no horizontal scrolling.
-- Complete the manual journey with keyboard only.
-- Confirm visible focus indicators and meaningful button names.
-- Enable reduced motion and verify that pulsing and transitions are effectively removed.
-- Confirm the sample-data warning remains visible at welcome and result stages.
+Unit tests additionally verify that stale speech-recognition events cannot overwrite a newer state, an old utterance cannot end a newer one, and enhanced-audio failure cannot leave the interface permanently speaking.
 
-## Release checks
+## Clean startup evidence
 
-- Run backend tests, frontend tests, lint, and production build.
-- Run `npm audit --omit=dev` and review production dependency findings.
-- Search tracked files and built frontend assets for API keys and known secret prefixes.
-- Verify the README commands from a clean checkout.
+A clean exported source tree with no `.env` was built through Docker Compose. Both containers became healthy, the frontend loaded, and `/health` reported `optional_tts_configured: false`. The core comparison therefore does not depend on Cartesia or another external provider.
+
+## Release limitations
+
+- Browser speech recognition still depends on browser, device, network, and regional pronunciation.
+- Physical Android microphone and TalkBack/VoiceOver evidence requires a real device/user session and remains a field-validation task.
+- The data is version-controlled demonstration data, not live mandi prices.
+- UI translation is English, Hindi, and Marathi. Speech-recognition locale choices cover India's 22 scheduled languages plus Indian English.
+- The generated video is ready for a public or unlisted upload; uploading to a personal YouTube channel requires the channel owner's action or explicit authorization.
+
+## Phase result
+
+Phases 0 through 7 are complete for the engineering release and reviewer handoff. The remaining real-device and regional-speaker checks are explicitly tracked as post-release field validation rather than silently claimed.

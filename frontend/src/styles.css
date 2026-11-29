@@ -112,15 +112,16 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .trust-note strong { font-size: .82rem; letter-spacing: .07em; }
 .trust-note p { margin: 7px 0 0; line-height: 1.4; }
 
-footer { padding: 24px clamp(18px, 5vw, 72px); color: var(--ink-muted); text-align: center; font-size: .87rem; border-top: 1px solid var(--line); background: #eee9dc; }
+footer { padding: 24px clamp(18px, 5vw, 72px); color: #4c5d52; text-align: center; font-size: .87rem; border-top: 1px solid var(--line); background: #eee9dc; }
 footer p { max-width: 900px; margin: 5px auto; }
 
 @media (max-width: 760px) {
-  .topbar { min-height: 64px; padding-inline: 16px; }
+  .topbar { min-height: 64px; padding-inline: 16px; flex-wrap: wrap; gap: 8px; }
   .brand span { font-size: 1.1rem; }
-  .header-controls { gap: 8px; }
+  .header-controls { min-width: 0; gap: 8px; }
   .language-control > span, .voice-control > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-  .voice-control select { width: min(42vw, 180px); }
+  .language-control, .voice-control { min-width: 0; }
+  .language-control select, .voice-control select { width: min(42vw, 180px); max-width: 42vw; }
   .main-content { width: min(100% - 24px, 600px); padding: 38px 0; }
   .welcome-panel { grid-template-columns: 1fr; text-align: center; }
   .hero-copy h1 { font-size: clamp(2.45rem, 13vw, 4rem); }
@@ -135,6 +136,11 @@ footer p { max-width: 900px; margin: 5px auto; }
   .result-header { display: block; }
   .demo-stamp { display: inline-block; margin-top: 12px; }
   .market-card dl div { align-items: flex-end; }
+}
+
+@media (max-width: 360px) {
+  .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .language-control select, .voice-control select { width: min(62vw, 190px); max-width: 62vw; }
 }
 
 @media (prefers-reduced-motion: reduce) {

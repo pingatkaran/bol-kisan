@@ -8,6 +8,7 @@ export function useSpeechSynthesis(enhancedConfigured = false, selectedVoiceId =
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const playbackSessionRef = useRef(0);
 
   const cleanEnhancedAudio = useCallback(() => {
     requestRef.current?.abort();
@@ -19,13 +20,17 @@ export function useSpeechSynthesis(enhancedConfigured = false, selectedVoiceId =
   }, []);
 
   const stop = useCallback(() => {
+    playbackSessionRef.current += 1;
     cleanEnhancedAudio();
     if (supported) window.speechSynthesis.cancel();
     setIsSpeaking(false);
   }, [cleanEnhancedAudio, supported]);
 
-  const speakInBrowser = useCallback((text: string, language: SpeechLanguage) => {
-    if (!supported) return;
+  const speakInBrowser = useCallback((text: string, language: SpeechLanguage, session: number) => {
+    if (!supported || session !== playbackSessionRef.current) {
+      setIsSpeaking(false);
+      return;
+    }
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = language;
     utterance.rate = 0.92;
@@ -33,8 +38,12 @@ export function useSpeechSynthesis(enhancedConfigured = false, selectedVoiceId =
       .getVoices()
       .find((voice) => voice.lang.toLowerCase().startsWith(language.slice(0, 2)));
     if (matchingVoice) utterance.voice = matchingVoice;
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
+    utterance.onend = () => {
+      if (session === playbackSessionRef.current) setIsSpeaking(false);
+    };
+    utterance.onerror = () => {
+      if (session === playbackSessionRef.current) setIsSpeaking(false);
+    };
     window.speechSynthesis.speak(utterance);
     setIsSpeaking(true);
   }, [supported]);
@@ -42,9 +51,10 @@ export function useSpeechSynthesis(enhancedConfigured = false, selectedVoiceId =
   const speak = useCallback(
     (text: string, language: SpeechLanguage) => {
       stop();
+      const session = playbackSessionRef.current;
       setPlaybackError(false);
       if (!enhancedConfigured) {
-        speakInBrowser(text, language);
+        speakInBrowser(text, language, session);
         return;
       }
 
@@ -72,21 +82,26 @@ export function useSpeechSynthesis(enhancedConfigured = false, selectedVoiceId =
           if (controller.signal.aborted || audioRef.current !== audio) return;
           audio.src = objectUrl;
           audio.onended = () => {
+            if (session !== playbackSessionRef.current) return;
             cleanEnhancedAudio();
             setIsSpeaking(false);
           };
           audio.onerror = () => {
+            if (session !== playbackSessionRef.current) return;
             cleanEnhancedAudio();
             setPlaybackError(true);
-            speakInBrowser(text, language);
+            setIsSpeaking(false);
+            speakInBrowser(text, language, session);
           };
           return primed.then(() => audio.play());
         })
         .catch((error: unknown) => {
           if (error instanceof DOMException && error.name === "AbortError") return;
+          if (session !== playbackSessionRef.current) return;
           cleanEnhancedAudio();
           setPlaybackError(true);
-          speakInBrowser(text, language);
+          setIsSpeaking(false);
+          speakInBrowser(text, language, session);
         });
     },
     [cleanEnhancedAudio, enhancedConfigured, selectedVoiceId, speakInBrowser, stop],

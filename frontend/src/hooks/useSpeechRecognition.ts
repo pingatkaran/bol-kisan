@@ -32,6 +32,7 @@ declare global {
 
 export function useSpeechRecognition(language: SpeechLanguage, onFinal: (transcript: string) => void) {
   const recognitionRef = useRef<Recognition | null>(null);
+  const sessionRef = useRef(0);
   const callbackRef = useRef(onFinal);
   const [isListening, setIsListening] = useState(false);
   const [error, setError] = useState<"permission" | "unclear" | null>(null);
@@ -42,36 +43,61 @@ export function useSpeechRecognition(language: SpeechLanguage, onFinal: (transcr
   }, [onFinal]);
 
   const stop = useCallback(() => {
-    recognitionRef.current?.stop();
+    sessionRef.current += 1;
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    if (recognition) {
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+      recognition.stop();
+    }
     setIsListening(false);
   }, []);
 
   const start = useCallback(() => {
     const Constructor = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Constructor) return;
-    recognitionRef.current?.abort();
+    const previous = recognitionRef.current;
+    sessionRef.current += 1;
+    if (previous) {
+      previous.onresult = null;
+      previous.onerror = null;
+      previous.onend = null;
+      previous.abort();
+    }
+    const session = sessionRef.current;
     setError(null);
     const recognition = new Constructor();
     recognition.lang = language;
     recognition.interimResults = false;
     recognition.continuous = false;
     recognition.onresult = (event) => {
+      if (session !== sessionRef.current) return;
       const finalResult = Array.from(event.results).find((result) => result.isFinal);
       const transcript = finalResult?.[0]?.transcript.trim();
       if (transcript) callbackRef.current(transcript);
       else setError("unclear");
     };
     recognition.onerror = (event) => {
+      if (session !== sessionRef.current) return;
       setError(event.error === "not-allowed" || event.error === "service-not-allowed" ? "permission" : "unclear");
       setIsListening(false);
     };
-    recognition.onend = () => setIsListening(false);
+    recognition.onend = () => {
+      if (session !== sessionRef.current) return;
+      recognitionRef.current = null;
+      setIsListening(false);
+    };
     recognitionRef.current = recognition;
     recognition.start();
     setIsListening(true);
   }, [language]);
 
-  useEffect(() => () => recognitionRef.current?.abort(), []);
+  useEffect(() => () => {
+    sessionRef.current += 1;
+    recognitionRef.current?.abort();
+  }, []);
 
   return { supported, isListening, error, start, stop };
 }

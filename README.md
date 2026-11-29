@@ -4,11 +4,12 @@ Bol Kisan is a voice-first web prototype for comparing the estimated net proceed
 
 All prices and transport costs are fixed demonstration records. The application does not fetch current mandi prices and must not be used as a live market-price source.
 
-![Bol Kisan welcome screen](docs/screenshots/bol-kisan-welcome.png)
+![Bol Kisan mobile welcome screen](docs/screenshots/bol-kisan-mobile-welcome.png)
 
 ## What works
 
 - English, Hindi, and Marathi interface copy
+- Automatic language detection and manual speech-recognition selection for India's 22 scheduled languages plus Indian English
 - Browser speech recognition where the browser exposes the Web Speech API
 - Manual and sample-question fallbacks
 - Deterministic parsing for the documented sample phrases
@@ -81,9 +82,12 @@ cd ../frontend
 npm run lint
 npm test
 npm run build
+npm run test:e2e
 ```
 
-Then complete the manual checklist in [docs/testing.md](docs/testing.md).
+See the dated release evidence and explicitly deferred physical-device checks in [docs/testing.md](docs/testing.md).
+
+The deterministic Playwright suite starts a local production build and covers delayed startup, keyboard-only completion, accessibility scanning, permission denial, automatic language switching, all 23 Indian STT options, and mobile/landscape/tablet layouts. Set `E2E_BASE_URL=https://bol-kisan.onrender.com` to run the same browser checks against the deployed service.
 
 ## Voice behavior
 
@@ -123,6 +127,18 @@ Deployment steps:
 No Docker registry or manual image upload is required: Render builds the root Dockerfile from the GitHub repository. Render supplies `PORT`, and the container binds to it. Keep the API key only in the service's secret environment variables; never add it to GitHub or frontend code.
 
 Free Render web services can spin down after inactivity. The first request after a pause can take longer while a service starts.
+
+Live deployment: <https://bol-kisan.onrender.com>
+
+## Submission assets
+
+- [2 minute 29 second narrated demo](output/video/bol-kisan-demo.mp4)
+- [10-page pitch deck PDF](output/pdf/bol-kisan-pitch-deck.pdf)
+- [Mobile review screenshot](docs/screenshots/bol-kisan-review.png)
+- [Confirmation screenshot](docs/screenshots/bol-kisan-confirmation.png)
+- [Result screenshot](docs/screenshots/bol-kisan-result.png)
+
+The video and PDF are reproducible with `python3 scripts/build_demo_video.py` and `scripts/build_pitch_deck.py`. The demo video uses the deployed optional Cartesia endpoint for narration and therefore needs network access; the application itself remains fully usable without that provider.
 
 ## Repository map
 
