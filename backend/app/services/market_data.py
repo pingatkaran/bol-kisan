@@ -98,7 +98,15 @@ async def _fetch_all_pages(
             "filters[state.keyword]": state,
             "filters[commodity]": commodity,
         }
-        response = await client.get(url, params=params, timeout=settings.request_timeout_seconds)
+        response = await client.get(
+            url,
+            params=params,
+            headers={
+                "User-Agent": "bol-kisan/1.0",
+                "Accept": "application/json",
+            },
+            timeout=settings.request_timeout_seconds,
+        )
         response.raise_for_status()
         payload = response.json()
         batch = payload.get("records", [])
