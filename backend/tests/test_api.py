@@ -600,3 +600,120 @@ def test_cartesia_voices_and_tts_routes_with_caching_and_rate_limit() -> None:
         app.dependency_overrides.clear()
         clear_tts_caches()
         clear_rate_limits()
+
+
+def test_small_kg_quantity_and_exact_max_boundary() -> None:
+    small_payload = valid_payload()
+    small_payload.update(quantity=0.5, quantity_unit="kg")
+    small_resp = client.post("/api/compare", json=small_payload)
+    assert small_resp.status_code == 200
+    assert small_resp.json()["results"][0]["gross_proceeds_inr"] == 6
+    assert small_resp.json()["results"][0]["estimated_net_proceeds_inr"] == -494
+
+    max_payload = valid_payload()
+    max_payload.update(quantity=1000, quantity_unit="quintal")
+    assert client.post("/api/compare", json=max_payload).status_code == 200
+
+
+def test_tts_and_market_error_edge_cases() -> None:
+    assert client.post("/api/tts", json={"text": "", "language": "en-IN"}).status_code == 422
+    assert client.post("/api/tts", json={"text": "a" * 801, "language": "en-IN"}).status_code == 422
+    assert client.post("/api/tts", json={"text": "Hi", "language": "en-US"}).status_code == 422
+    assert client.post("/api/tts", json={"text": "Hi", "language": "en-IN", "voice_id": "bad"}).status_code == 422
+
+    clear_market_cache()
+    clear_rate_limits()
+    settings = Settings(data_gov_in_api_key="test-key", rate_limit_requests_per_minute=2)
+
+    def timeout_handler(_: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out")
+
+    def forbidden_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, request=request, text="Forbidden")
+
+    def invalid_json_handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>WAF block</html>")
+
+    async def verify_errors() -> None:
+        try:
+            await fetch_official_mandi_prices(
+                settings=settings,
+                state="Maharashtra",
+                commodity="Onion",
+                markets=["Akola"],
+                transport=httpx.MockTransport(timeout_handler),
+            )
+            assert False, "Expected timeout 502"
+        except Exception as exc:
+            assert getattr(exc, "status_code", None) == 502
+            assert "timed out" in getattr(exc, "detail", "")
+
+        try:
+            await fetch_official_mandi_prices(
+                settings=settings,
+                state="Maharashtra",
+                commodity="Onion",
+                markets=["Akola"],
+                transport=httpx.MockTransport(forbidden_handler),
+            )
+            assert False, "Expected 403 -> 502"
+        except Exception as exc:
+            assert getattr(exc, "status_code", None) == 502
+            assert "upstream HTTP 403" in getattr(exc, "detail", "")
+
+        try:
+            await fetch_official_mandi_prices(
+                settings=settings,
+                state="Maharashtra",
+                commodity="Onion",
+                markets=["Akola"],
+                transport=httpx.MockTransport(invalid_json_handler),
+            )
+            assert False, "Expected ValueError -> 502"
+        except Exception as exc:
+            assert getattr(exc, "status_code", None) == 502
+
+    asyncio.run(verify_errors())
+
+    from app.services.market_data import normalize_records
+
+    normalized = normalize_records([
+        {
+            "state": "Maharashtra",
+            "district": "Akola",
+            "market": "APMC Akola",
+            "commodity": "Onion",
+            "arrival_date": "2026-11-28",
+            "min_price": "1000",
+            "max_price": "1400",
+            "modal_price": "1200",
+        },
+        {
+            "state": "Maharashtra",
+            "district": "Akola",
+            "market": "Bad Date",
+            "commodity": "Onion",
+            "arrival_date": "99-99-9999",
+            "min_price": "1000",
+            "max_price": "1400",
+            "modal_price": "1200",
+        },
+    ])
+    assert len(normalized) == 1
+    assert str(normalized[0].arrival_date) == "2026-11-28"
+
+    app.dependency_overrides[get_settings] = lambda: settings
+    try:
+        with TestClient(app) as route_client:
+            route_client.app.state.http_client = httpx.AsyncClient(transport=httpx.MockTransport(forbidden_handler))
+            assert route_client.get("/api/market-prices", params={"state": "Maharashtra", "commodity": "Onion"}).status_code == 502
+            assert route_client.post(
+                "/api/compare",
+                json={**valid_payload(), "data_mode": "live"},
+            ).status_code == 502
+            assert route_client.get("/api/market-prices", params={"state": "Maharashtra", "commodity": "Onion"}).status_code == 502
+            assert route_client.get("/api/market-prices", params={"state": "Maharashtra", "commodity": "Onion"}).status_code == 429
+    finally:
+        app.dependency_overrides.clear()
+        clear_market_cache()
+        clear_rate_limits()

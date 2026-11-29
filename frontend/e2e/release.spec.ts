@@ -187,6 +187,36 @@ test("Marathi sample question extracts all fields directly into review", async (
   await expect(page.getByLabel("दुसरी मंडी")).toHaveValue("washim");
 });
 
+test("live upstream 502 shows actionable message and recovers via Use demo prices", async ({ page }) => {
+  await page.unroute("**/health");
+  await page.route("**/health", (route) =>
+    route.fulfill({ json: { status: "ok", optional_tts_configured: false, official_mandi_data_configured: true } }),
+  );
+  await page.unroute("**/api/compare");
+  await page.route("**/api/compare", async (route) => {
+    const body = route.request().postDataJSON() as { data_mode?: string };
+    if (body.data_mode === "live") {
+      await route.fulfill({
+        status: 502,
+        json: { detail: "Official mandi data source is unavailable (upstream HTTP 403)" },
+      });
+      return;
+    }
+    await route.fulfill({ json: comparison });
+  });
+
+  await page.goto("/");
+  await page.getByLabel("Data mode").selectOption("live");
+  await page.getByRole("button", { name: "Try a sample question" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Yes, compare" }).click();
+
+  await expect(page.getByRole("alert")).toContainText("Official daily prices from data.gov.in could not be fetched right now");
+  await expect(page.getByRole("alert")).toContainText("upstream HTTP 403");
+  await page.getByRole("button", { name: "Use demo prices" }).click();
+  await expect(page.getByRole("heading", { name: "Higher estimated net at Washim" })).toBeVisible();
+});
+
 test("captures submission screenshots", async ({ page }) => {
   const screenshotDir = path.resolve("../docs/screenshots");
   await page.setViewportSize({ width: 390, height: 844 });

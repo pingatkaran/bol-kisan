@@ -213,8 +213,14 @@ function App() {
 
   function changeSpeechLanguage(value: "auto" | SpeechLanguage) {
     recognition.stop();
+    synthesis.stop();
     setSpeechSelection(value);
-    if (value === "auto") return;
+    if (value === "auto") {
+      const initial = initialSpeechLanguage();
+      setDetectedSpeechLanguage(initial);
+      setLanguage(uiLanguageForSpeech[initial] ?? "en");
+      return;
+    }
     setDetectedSpeechLanguage(value);
     const mappedUi = uiLanguageForSpeech[value];
     if (mappedUi) setLanguage(mappedUi);
@@ -279,8 +285,14 @@ function App() {
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (session !== requestSession.current) return;
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.message) {
-        setMessage(error.message);
+      if (error instanceof ApiError) {
+        if (error.status >= 400 && error.status < 500 && error.message) {
+          setMessage(error.message);
+        } else if (modeToUse === "live") {
+          setMessage(error.message ? `${copy.liveApiError} (${error.message})` : copy.liveApiError);
+        } else {
+          setMessage(copy.apiError);
+        }
       } else {
         setMessage(copy.apiError);
       }

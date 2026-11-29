@@ -99,4 +99,33 @@ describe("useSpeechRecognition", () => {
     expect(instance.stop).toHaveBeenCalledTimes(1);
     expect(result.current.isListening).toBe(false);
   });
+
+  it("maps synchronous start failures, nomatch, and empty end to clear error categories", () => {
+    FakeRecognition.instances = [];
+    class ThrowingRecognition extends FakeRecognition {
+      override start = vi.fn(() => {
+        throw new Error("busy");
+      });
+    }
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: ThrowingRecognition });
+    const { result } = renderHook(() => useSpeechRecognition("en-IN", vi.fn()));
+    act(() => result.current.start());
+    expect(result.current.error).toBe("audio-capture");
+    expect(result.current.isListening).toBe(false);
+
+    FakeRecognition.instances = [];
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: FakeRecognition });
+    const { result: second } = renderHook(() => useSpeechRecognition("en-IN", vi.fn()));
+    act(() => second.current.start());
+    act(() => FakeRecognition.instances[0].onend?.());
+    expect(second.current.error).toBe("no-speech");
+
+    act(() => second.current.start());
+    act(() => FakeRecognition.instances[1].onnomatch?.());
+    expect(second.current.error).toBe("unclear");
+
+    act(() => second.current.start());
+    act(() => FakeRecognition.instances[2].onerror?.({ error: "language-not-supported" }));
+    expect(second.current.error).toBe("language");
+  });
 });

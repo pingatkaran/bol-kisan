@@ -188,4 +188,158 @@ describe("Bol Kisan flow", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByRole("alert")).toHaveTextContent("1,000 quintals");
   });
+
+  it("shows live-specific upstream error details on 502 and switches cleanly to Demo prices", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", optional_tts_configured: false, official_mandi_data_configured: true }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("compare")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.data_mode === "live") {
+          return new Response(
+            JSON.stringify({ detail: "Official mandi data source is unavailable (upstream HTTP 403)" }),
+            { status: 502, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify(comparison), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify(demoData), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try a sample question" })).toBeEnabled());
+    await user.selectOptions(screen.getByLabelText("Data mode"), "live");
+    await user.click(screen.getByRole("button", { name: "Try a sample question" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "Yes, compare" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Official daily prices from data.gov.in could not be fetched right now");
+    expect(alert).toHaveTextContent("upstream HTTP 403");
+
+    await user.click(screen.getByRole("button", { name: "Use demo prices" }));
+    expect(await screen.findByText(/Higher estimated net at Washim/)).toBeInTheDocument();
+    expect(screen.getAllByText("PROTOTYPE · SAMPLE PRICES · NOT LIVE")).toHaveLength(2);
+  });
+
+  it("blocks duplicate mandis and focuses the second mandi field", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Enter details" }));
+    await user.selectOptions(screen.getByLabelText("Crop"), "onion");
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "10" } });
+    await user.selectOptions(screen.getByLabelText("First mandi"), "akola");
+    await user.selectOptions(screen.getByLabelText("Second mandi"), "akola");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("choose two different mandis");
+    await waitFor(() => expect(screen.getByLabelText("Second mandi")).toHaveFocus());
+    expect(screen.getByLabelText("Second mandi")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("completes the one-question-at-a-time clarify flow for incomplete speech", async () => {
+    const user = userEvent.setup();
+    const instances: Array<{ onresult: ((event: unknown) => void) | null }> = [];
+    class PartialRecognition {
+      lang = "en-IN";
+      interimResults = false;
+      continuous = false;
+      onresult: ((event: unknown) => void) | null = null;
+      onerror = null;
+      onend = null;
+      onnomatch = null;
+      constructor() {
+        instances.push(this);
+      }
+      start() {}
+      stop() {}
+      abort() {}
+    }
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: PartialRecognition });
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Speak to compare mandis" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Speak to compare mandis" }));
+
+    instances[0]?.onresult?.({
+      results: [{ 0: { transcript: "Onion ten Akola" }, isFinal: true }],
+    });
+
+    expect(await screen.findByRole("heading", { name: "Which unit should I use?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Please complete every field");
+
+    await user.selectOptions(screen.getByLabelText("Unit"), "kg");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Which other mandi should I compare?" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Second mandi"), "washim");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Check the details" })).toBeInTheDocument();
+  });
+
+  it("handles tie results without falsely highlighting a winner", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/health")) {
+        return new Response(JSON.stringify({ status: "ok", optional_tts_configured: false }), { status: 200 });
+      }
+      if (url.includes("compare")) {
+        return new Response(
+          JSON.stringify({
+            ...comparison,
+            outcome: "tie",
+            recommended_mandi_id: null,
+            net_difference_inr: 0,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify(demoData), { status: 200 });
+    }));
+
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Try a sample question" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "Yes, compare" }));
+
+    expect(await screen.findByRole("heading", { name: "The estimated net amount is the same" })).toBeInTheDocument();
+    expect(screen.queryByText("✓")).not.toBeInTheDocument();
+  });
+
+  it("recovers from startup error via Try again even when optional voices fail", async () => {
+    const user = userEvent.setup();
+    let failInitialDemo = true;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/demo-data")) {
+        if (failInitialDemo) {
+          failInitialDemo = false;
+          return new Response("down", { status: 503 });
+        }
+        return new Response(JSON.stringify(demoData), { status: 200 });
+      }
+      if (url.endsWith("/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", optional_tts_configured: true, official_mandi_data_configured: false }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/voices")) {
+        return new Response(JSON.stringify({ detail: "Voice catalog unavailable" }), { status: 502 });
+      }
+      return new Response(JSON.stringify(comparison), { status: 200 });
+    }));
+
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "We could not complete the comparison" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try a sample question" })).toBeEnabled());
+  });
 });

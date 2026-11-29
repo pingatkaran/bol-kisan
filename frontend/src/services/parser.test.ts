@@ -115,4 +115,28 @@ describe("sample phrase parser", () => {
     expect(result.quantity).toBe("10");
     expect(result.quantity_unit_confirmed).toBe(false);
   });
+
+  it("handles Indian comma grouping, decimal quantities, and half quantities", () => {
+    const lakhKg = parseTranscript("Compare onion, 1,00,000 kg, Akola and Washim", data);
+    expect(lakhKg.quantity).toBe("100000");
+    expect(lakhKg.quantity_unit).toBe("kg");
+
+    const decimal = parseTranscript("2.5 quintals cotton Washim and Akola", data);
+    expect(decimal).toMatchObject({
+      crop_id: "cotton",
+      quantity: "2.5",
+      quantity_unit: "quintal",
+      mandi_a_id: "washim",
+      mandi_b_id: "akola",
+    });
+
+    const half = parseTranscript("half quintal onion Akola Washim", data);
+    expect(half.quantity).toBe("0.5");
+  });
+
+  it("does not duplicate the same mandi into both slots", () => {
+    const result = parseTranscript("Compare onion 10 quintals Akola and Akola", data);
+    expect(result.mandi_a_id).toBe("akola");
+    expect(result.mandi_b_id).toBe("");
+  });
 });
