@@ -280,6 +280,12 @@ async def compare_live_mandis(
             detail=f"No official daily price was found for: {', '.join(missing_names)}.{hint}".strip(),
         )
 
+    if (
+        matched_records[0].state.casefold() == matched_records[1].state.casefold()
+        and market_key(matched_records[0].market) == market_key(matched_records[1].market)
+    ):
+        raise HTTPException(status_code=422, detail="Choose two different mandis")
+
     latest_date = max(r.arrival_date for r in matched_records)
     oldest_matched = min(r.arrival_date for r in matched_records)
     stale = (today_ist - oldest_matched).days > FRESHNESS_MAX_DAYS

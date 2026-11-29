@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.normalization import market_key
+
 
 QuantityUnit = Literal["quintal", "kg"]
 DataMode = Literal["demo", "live"]
@@ -24,9 +26,11 @@ class CompareRequest(BaseModel):
 
     @model_validator(mode="after")
     def mandis_must_differ(self) -> "CompareRequest":
-        first = ((self.state_a or "").strip().casefold(), self.mandi_a_id.strip().casefold())
-        second = ((self.state_b or "").strip().casefold(), self.mandi_b_id.strip().casefold())
-        if first == second:
+        state_a = (self.state_a or "").strip().casefold()
+        state_b = (self.state_b or "").strip().casefold()
+        same_key = market_key(self.mandi_a_id) == market_key(self.mandi_b_id)
+        same_state = not state_a or not state_b or state_a == state_b
+        if same_key and same_state:
             raise ValueError("Choose two different mandis")
         return self
 

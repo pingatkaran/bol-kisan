@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -14,6 +13,7 @@ import httpx
 from fastapi import HTTPException
 
 from app.core.config import Settings
+from app.core.normalization import MARKET_KEY_ALIASES, market_key
 from app.schemas.comparison import (
     LiveCatalogResponse,
     LiveMarketSummary,
@@ -29,15 +29,6 @@ IST_ZONE = ZoneInfo("Asia/Kolkata")
 MAX_PAGES = 5
 PAGE_SIZE = 1000
 FRESHNESS_MAX_DAYS = 2
-
-MARKET_KEY_ALIASES = {
-    "amarawati": "amravati",
-    "amrawati": "amravati",
-    "amrawati frui & veg": "amravati",
-    "amrawati fruit & veg": "amravati",
-    "amravati frui & veg": "amravati",
-    "amravati fruit & veg": "amravati",
-}
 
 _market_cache: dict[tuple[str, str, str], tuple[float, list[OfficialMandiPrice], bool]] = {}
 _market_cache_lock = asyncio.Lock()
@@ -476,17 +467,6 @@ async def fetch_official_mandi_prices(
         records=filtered,
         available_markets=available_markets,
     )
-
-
-def market_key(value: str) -> str:
-    """Match user-facing mandi names with AGMARKNET's APMC-prefixed and variant spellings."""
-    cleaned = re.sub(r"[-.,/()]+", " ", value.casefold())
-    normalized = " ".join(cleaned.split())
-    for prefix in ("agricultural produce market committee ", "apmc ", "market committee "):
-        if normalized.startswith(prefix):
-            normalized = normalized[len(prefix) :]
-    canonical = normalized.removesuffix(" market").removesuffix(" apmc").strip()
-    return MARKET_KEY_ALIASES.get(canonical, canonical)
 
 
 async def get_live_catalog(

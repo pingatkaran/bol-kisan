@@ -65,6 +65,32 @@ function formatMoney(amount: number, language: Language): string {
   }).format(amount);
 }
 
+const MARKET_ALIASES: Record<string, string> = {
+  amarawati: "amravati",
+  amrawati: "amravati",
+  "amrawati frui & veg": "amravati",
+  "amrawati fruit & veg": "amravati",
+  "amravati frui & veg": "amravati",
+  "amravati fruit & veg": "amravati",
+};
+
+function canonicalMarketKey(value: string): string {
+  const cleaned = value
+    .toLowerCase()
+    .replace(/[-.,/()]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  let normalized = cleaned;
+  for (const prefix of ["agricultural produce market committee ", "apmc ", "market committee "]) {
+    if (normalized.startsWith(prefix)) {
+      normalized = normalized.slice(prefix.length);
+      break;
+    }
+  }
+  const stripped = normalized.replace(/\s+(?:market|apmc)$/, "").trim();
+  return MARKET_ALIASES[stripped] ?? stripped;
+}
+
 function formatLiveMandiLabel(item: LiveMarketSummary): string {
   return `${item.market} (${item.district}, ${item.state})`;
 }
@@ -72,15 +98,21 @@ function formatLiveMandiLabel(item: LiveMarketSummary): string {
 function resolveLiveMandi(value: string, liveCatalog: LiveCatalogResponse | null): { market: string; state?: string } {
   const trimmed = value.trim();
   if (!trimmed) return { market: "" };
+  const parenMatch = /^(.+?)\s*\([^,]+,\s*([^)]+)\)$/.exec(trimmed);
+  const rawMarket = parenMatch ? parenMatch[1].trim() : trimmed;
+  const rawState = parenMatch?.[2].trim();
   if (liveCatalog) {
     const exactFormatted = liveCatalog.markets.find((m) => formatLiveMandiLabel(m) === trimmed);
     if (exactFormatted) return { market: exactFormatted.market, state: exactFormatted.state };
-    const exactMarket = liveCatalog.markets.find((m) => m.market.toLowerCase() === trimmed.toLowerCase());
-    if (exactMarket) return { market: exactMarket.market, state: exactMarket.state };
+    const exactMarket = liveCatalog.markets.find((m) => m.market.toLowerCase() === rawMarket.toLowerCase());
+    if (exactMarket) return { market: exactMarket.market, state: rawState ?? exactMarket.state };
+    const targetKey = canonicalMarketKey(rawMarket);
+    const keyMatches = liveCatalog.markets.filter(
+      (m) => canonicalMarketKey(m.market) === targetKey && (!rawState || m.state.toLowerCase() === rawState.toLowerCase()),
+    );
+    if (keyMatches.length === 1) return { market: keyMatches[0].market, state: keyMatches[0].state };
   }
-  const parenMatch = /^(.+?)\s*\([^,]+,\s*([^)]+)\)$/.exec(trimmed);
-  if (parenMatch) return { market: parenMatch[1].trim(), state: parenMatch[2].trim() };
-  return { market: trimmed };
+  return { market: rawMarket, state: rawState };
 }
 
 function resolveLiveCrop(value: string, data: DemoData | null, liveCatalog: LiveCatalogResponse | null): string {
@@ -290,10 +322,12 @@ function App() {
     ? Boolean(
         liveResolvedA?.market &&
           liveResolvedB?.market &&
-          liveResolvedA.market.toLowerCase() === liveResolvedB.market.toLowerCase() &&
-          (liveResolvedA.state ?? "").toLowerCase() === (liveResolvedB.state ?? "").toLowerCase(),
+          canonicalMarketKey(liveResolvedA.market) === canonicalMarketKey(liveResolvedB.market) &&
+          (!liveResolvedA.state ||
+            !liveResolvedB.state ||
+            liveResolvedA.state.toLowerCase() === liveResolvedB.state.toLowerCase()),
       )
-    : Boolean(draft.mandi_a_id && draft.mandi_a_id === draft.mandi_b_id);
+    : Boolean(draft.mandi_a_id && draft.mandi_b_id && canonicalMarketKey(draft.mandi_a_id) === canonicalMarketKey(draft.mandi_b_id));
 
   const isDraftValid = Boolean(
     draft.crop_id.trim() &&
@@ -407,12 +441,18 @@ function App() {
 
   function continueClarification(event: FormEvent) {
     event.preventDefault();
-    if (!isClarificationComplete(clarifyField, draft)) {
-      setMessage(clarifyField === "quantity" && exceedsMaxQuantity(draft) ? copy.maxQuantityError : copy.required);
+    if (!isClarificationComplete(clarifyField, draft, mandisEqual)) {
+      if (clarifyField === "quantity" && exceedsMaxQuantity(draft)) {
+        setMessage(copy.maxQuantityError);
+      } else if ((clarifyField === "mandi_a_id" || clarifyField === "mandi_b_id") && mandisEqual) {
+        setMessage(copy.sameMandiError);
+      } else {
+        setMessage(copy.required);
+      }
       return;
     }
     setMessage("");
-    const nextField = nextClarificationField(draft);
+    const nextField = nextClarificationField(draft, mandisEqual);
     if (nextField) setClarifyField(nextField);
     else setStep("review");
   }
@@ -420,9 +460,22 @@ function App() {
   function reviewDraft(event: FormEvent) {
     event.preventDefault();
     if (!isDraftValid) {
-      setMessage(exceedsMaxQuantity(draft) ? copy.maxQuantityError : copy.required);
+      if (exceedsMaxQuantity(draft)) {
+        setMessage(copy.maxQuantityError);
+      } else if (
+        draft.crop_id.trim() &&
+        Number(draft.quantity) > 0 &&
+        draft.quantity_unit_confirmed &&
+        draft.mandi_a_id.trim() &&
+        draft.mandi_b_id.trim() &&
+        mandisEqual
+      ) {
+        setMessage(copy.sameMandiError);
+      } else {
+        setMessage(copy.required);
+      }
       setValidationAttempted(true);
-      window.requestAnimationFrame(() => document.getElementById(firstInvalidFieldId(draft))?.focus());
+      window.requestAnimationFrame(() => document.getElementById(firstInvalidFieldId(draft, mandisEqual))?.focus());
       return;
     }
     setMessage("");
@@ -493,7 +546,8 @@ function App() {
   }
 
   const quantityInvalid = validationAttempted && (Number(draft.quantity) <= 0 || exceedsMaxQuantity(draft));
-  const mandiBInvalid = validationAttempted && (!draft.mandi_b_id.trim() || mandisEqual);
+  const mandiBInvalid = mandisEqual || (validationAttempted && !draft.mandi_b_id.trim());
+  const reviewMessage = message || (mandisEqual ? copy.sameMandiError : "");
 
   return (
     <div className="app-shell" lang={locales[language]}>
@@ -691,7 +745,7 @@ function App() {
                     <input
                       id="mandi_a_id"
                       name="mandi_a_id"
-                      list="live-mandis-list"
+                      list="live-mandis-a-list"
                       required
                       autoCorrect="off"
                       autoCapitalize="none"
@@ -707,7 +761,7 @@ function App() {
                     <input
                       id="mandi_b_id"
                       name="mandi_b_id"
-                      list="live-mandis-list"
+                      list="live-mandis-b-list"
                       required
                       autoCorrect="off"
                       autoCapitalize="none"
@@ -721,11 +775,15 @@ function App() {
                   <datalist id="live-crops-list">
                     {liveCropOptions.map((cropName) => <option key={cropName} value={cropName} />)}
                   </datalist>
-                  <datalist id="live-mandis-list">
-                    {liveMandiOptions.map((m) => {
-                      const label = formatLiveMandiLabel(m);
-                      return <option key={`${m.state}::${m.market}`} value={label} />;
-                    })}
+                  <datalist id="live-mandis-a-list">
+                    {liveMandiOptions
+                      .filter((m) => formatLiveMandiLabel(m) !== draft.mandi_b_id.trim())
+                      .map((m) => <option key={`${m.state}::${m.market}`} value={formatLiveMandiLabel(m)} />)}
+                  </datalist>
+                  <datalist id="live-mandis-b-list">
+                    {liveMandiOptions
+                      .filter((m) => formatLiveMandiLabel(m) !== draft.mandi_a_id.trim())
+                      .map((m) => <option key={`${m.state}::${m.market}`} value={formatLiveMandiLabel(m)} />)}
                   </datalist>
                 </div>
               ) : (
@@ -810,7 +868,7 @@ function App() {
                 </div>
               )}
 
-              {message && <p id="review-error" className="inline-message" role="alert">{message}</p>}
+              {reviewMessage && <p id="review-error" className="inline-message" role="alert">{reviewMessage}</p>}
               <div className="flow-actions">
                 <button type="button" className="button ghost" onClick={restart}>{copy.restart}</button>
                 <button type="submit" className="button primary">{copy.continue}</button>
@@ -1053,7 +1111,7 @@ function buildSpokenResult(result: CompareResponse, data: DemoData | null, langu
   return `${selectedCrop}, ${result.quantity.entered_value} ${result.quantity.entered_unit === "quintal" ? copy.quintal : copy.kg}. ${copy.higherAt} ${winner}. ${copy.difference} ₹${formatNumber(result.net_difference_inr, language)}. ${firstName} ₹${formatNumber(first.estimated_net_proceeds_inr, language)}. ${secondName} ₹${formatNumber(second.estimated_net_proceeds_inr, language)}. ${copy.reminder} ${statusNotice}.`;
 }
 
-function draftNeedsClarification(draft: DraftRequest) {
+function draftNeedsClarification(draft: DraftRequest, mandisEqual = false) {
   return (
     !draft.crop_id ||
     !draft.quantity ||
@@ -1061,7 +1119,8 @@ function draftNeedsClarification(draft: DraftRequest) {
     exceedsMaxQuantity(draft) ||
     !draft.quantity_unit_confirmed ||
     !draft.mandi_a_id ||
-    !draft.mandi_b_id
+    !draft.mandi_b_id ||
+    mandisEqual
   );
 }
 
@@ -1074,26 +1133,28 @@ function speechErrorMessage(error: SpeechRecognitionError, copy: ReturnType<type
   return copy.unclear;
 }
 
-function firstInvalidFieldId(draft: DraftRequest) {
+function firstInvalidFieldId(draft: DraftRequest, mandisEqual = false) {
   if (!draft.crop_id) return "crop_id";
   if (!draft.quantity || Number(draft.quantity) <= 0 || exceedsMaxQuantity(draft)) return "quantity";
   if (!draft.quantity_unit_confirmed) return "quantity_unit";
   if (!draft.mandi_a_id) return "mandi_a_id";
+  if (!draft.mandi_b_id || mandisEqual) return "mandi_b_id";
   return "mandi_b_id";
 }
 
-function nextClarificationField(draft: DraftRequest): ClarificationFieldName | null {
+function nextClarificationField(draft: DraftRequest, mandisEqual = false): ClarificationFieldName | null {
   if (!draft.crop_id) return "crop_id";
   if (!draft.quantity || Number(draft.quantity) <= 0 || exceedsMaxQuantity(draft)) return "quantity";
   if (!draft.quantity_unit_confirmed) return "quantity_unit";
   if (!draft.mandi_a_id) return "mandi_a_id";
-  if (!draft.mandi_b_id) return "mandi_b_id";
+  if (!draft.mandi_b_id || mandisEqual) return "mandi_b_id";
   return null;
 }
 
-function isClarificationComplete(field: ClarificationFieldName, draft: DraftRequest) {
+function isClarificationComplete(field: ClarificationFieldName, draft: DraftRequest, mandisEqual = false) {
   if (field === "quantity") return Boolean(draft.quantity && Number(draft.quantity) > 0 && !exceedsMaxQuantity(draft));
   if (field === "quantity_unit") return draft.quantity_unit_confirmed;
+  if (field === "mandi_a_id" || field === "mandi_b_id") return Boolean(draft[field].trim()) && !mandisEqual;
   return Boolean(draft[field]);
 }
 

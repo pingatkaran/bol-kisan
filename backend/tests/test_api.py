@@ -1006,6 +1006,22 @@ def test_all_india_live_catalog_and_cross_state_comparison(tmp_path: Path) -> No
             assert body["results"][0]["transport_cost_per_lot_inr"] == 0
             assert body["recommended_mandi_id"] == "Indore APMC"
             assert body["net_difference_inr"] == 2500
+
+            duplicate_variant = all_india_client.post(
+                "/api/compare",
+                json={
+                    "crop_id": "Wheat",
+                    "quantity": 10,
+                    "quantity_unit": "quintal",
+                    "mandi_a_id": "Gondal",
+                    "mandi_b_id": "Gondal APMC",
+                    "state_a": "Gujarat",
+                    "state_b": "Gujarat",
+                    "confirmed_by_user": True,
+                    "data_mode": "live",
+                },
+            )
+            assert duplicate_variant.status_code == 422
     finally:
         app.dependency_overrides.clear()
         clear_market_cache()

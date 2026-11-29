@@ -464,4 +464,44 @@ describe("Bol Kisan flow", () => {
       state_b: "Madhya Pradesh",
     });
   });
+
+  it("blocks variant-spelled duplicate mandis in Live mode immediately and on submit", async () => {
+    const user = userEvent.setup();
+    const liveCatalog = {
+      states: ["Gujarat", "Madhya Pradesh"],
+      crops: ["Wheat"],
+      markets: [
+        { market: "Gondal APMC", district: "Rajkot", state: "Gujarat", crop_indices: [0] },
+        { market: "Indore APMC", district: "Indore", state: "Madhya Pradesh", crop_indices: [0] },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/demo-data")) return new Response(JSON.stringify(demoData), { status: 200 });
+      if (url.endsWith("/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", optional_tts_configured: false, official_mandi_data_configured: true }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/live-catalog")) return new Response(JSON.stringify(liveCatalog), { status: 200 });
+      return new Response(null, { status: 404 });
+    }));
+
+    render(<App />);
+    const modeSelect = await screen.findByLabelText("Data mode");
+    await waitFor(() => expect((screen.getByRole("option", { name: "Live daily prices" }) as HTMLOptionElement).disabled).toBe(false));
+    await user.selectOptions(modeSelect, "live");
+    await user.click(screen.getByRole("button", { name: "Enter details" }));
+    await user.type(screen.getByLabelText("Crop"), "Wheat");
+    await user.type(screen.getByLabelText("Quantity"), "10");
+    await user.type(screen.getByLabelText("First mandi"), "Gondal");
+    await user.type(screen.getByLabelText("Second mandi"), "Gondal APMC (Rajkot, Gujarat)");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("First and second mandi cannot be the same");
+    expect(screen.getByLabelText("Second mandi")).toHaveAttribute("aria-invalid", "true");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.getByLabelText("Second mandi")).toHaveFocus());
+    expect(screen.queryByRole("heading", { name: "Ready to compare?" })).not.toBeInTheDocument();
+  });
 });
