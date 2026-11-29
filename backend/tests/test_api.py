@@ -226,6 +226,64 @@ def test_official_market_data_is_normalized_and_labelled_daily() -> None:
     assert result.records[0].market == "APMC Akola"
 
 
+def test_compare_live_matches_agmarknet_amravati_variant_spellings() -> None:
+    clear_market_cache()
+    today_str = date.today().strftime("%d/%m/%Y")
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "state": "Maharashtra",
+                        "district": "Akola",
+                        "market": "APMC Akola ",
+                        "commodity": "Onion",
+                        "variety": "Other",
+                        "grade": "Local",
+                        "arrival_date": today_str,
+                        "min_price": "1500",
+                        "max_price": "3500",
+                        "modal_price": "2800",
+                    },
+                    {
+                        "state": "Maharashtra",
+                        "district": "Amravati",
+                        "market": "Amrawati(Frui & Veg. Market) ",
+                        "commodity": "Onion",
+                        "variety": "Red",
+                        "grade": "FAQ",
+                        "arrival_date": today_str,
+                        "min_price": "2000",
+                        "max_price": "3600",
+                        "modal_price": "3100",
+                    },
+                ]
+            },
+        )
+
+    request = CompareRequest(
+        crop_id="onion",
+        quantity=10,
+        quantity_unit="quintal",
+        mandi_a_id="akola",
+        mandi_b_id="amravati",
+        confirmed_by_user=True,
+        data_mode="live",
+    )
+    result = asyncio.run(
+        compare_live_mandis(
+            request,
+            settings=Settings(data_gov_in_api_key="test-key"),
+            transport=httpx.MockTransport(handler),
+        )
+    )
+    assert result.results[1].mandi_id == "amravati"
+    assert result.results[1].price_per_quintal_inr == 3100
+    assert result.recommended_mandi_id == "amravati"
+
+
 def test_compare_live_selects_newest_arrival_not_oldest() -> None:
     today = date.today()
     older = (today - timedelta(days=2)).strftime("%d/%m/%Y")

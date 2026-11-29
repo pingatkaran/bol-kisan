@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
@@ -13,10 +14,20 @@ from app.core.config import Settings
 from app.schemas.comparison import OfficialMandiPrice, OfficialMandiPriceResponse
 
 
+logger = logging.getLogger(__name__)
 DATA_GOV_BASE_URL = "https://api.data.gov.in/resource"
 IST_ZONE = ZoneInfo("Asia/Kolkata")
 MAX_PAGES = 5
 PAGE_SIZE = 1000
+
+MARKET_KEY_ALIASES = {
+    "amarawati": "amravati",
+    "amrawati": "amravati",
+    "amrawati frui & veg": "amravati",
+    "amrawati fruit & veg": "amravati",
+    "amravati frui & veg": "amravati",
+    "amravati fruit & veg": "amravati",
+}
 
 _market_cache: dict[tuple[str, str, str], tuple[float, list[OfficialMandiPrice]]] = {}
 _market_cache_lock = asyncio.Lock()
@@ -158,7 +169,21 @@ async def fetch_official_mandi_prices(
                             state=state,
                             commodity=commodity,
                         )
+                except httpx.TimeoutException as error:
+                    logger.warning("Official mandi data request timed out (%s)", type(error).__name__)
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Official mandi data source timed out",
+                    ) from error
+                except httpx.HTTPStatusError as error:
+                    status = error.response.status_code
+                    logger.warning("Official mandi data upstream HTTP %s", status)
+                    raise HTTPException(
+                        status_code=502,
+                        detail=f"Official mandi data source is unavailable (upstream HTTP {status})",
+                    ) from error
                 except (httpx.HTTPError, ValueError) as error:
+                    logger.warning("Official mandi data fetch error (%s)", type(error).__name__)
                     raise HTTPException(status_code=502, detail="Official mandi data source is unavailable") from error
                 if use_cache:
                     _market_cache[cache_key] = (monotonic() + settings.market_data_ttl_seconds, records)
@@ -184,10 +209,11 @@ async def fetch_official_mandi_prices(
 
 
 def market_key(value: str) -> str:
-    """Match user-facing mandi names with AGMARKNET's APMC-prefixed names."""
+    """Match user-facing mandi names with AGMARKNET's APMC-prefixed and variant spellings."""
     cleaned = re.sub(r"[-.,/()]+", " ", value.casefold())
     normalized = " ".join(cleaned.split())
     for prefix in ("agricultural produce market committee ", "apmc ", "market committee "):
         if normalized.startswith(prefix):
             normalized = normalized[len(prefix) :]
-    return normalized.removesuffix(" market").removesuffix(" apmc").strip()
+    canonical = normalized.removesuffix(" market").removesuffix(" apmc").strip()
+    return MARKET_KEY_ALIASES.get(canonical, canonical)
