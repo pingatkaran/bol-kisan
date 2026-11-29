@@ -14,6 +14,10 @@ services:
         value: sonic-3.6
       - key: CARTESIA_API_VERSION
         value: 2026-08-14
+      - key: DATA_GOV_IN_API_KEY
+        sync: false
+      - key: DATA_GOV_IN_RESOURCE_ID
+        value: 9ef84268-d588-465a-a308-a864a43d0070
       - key: REQUEST_TIMEOUT_SECONDS
         value: 15
       - key: VOICE_CATALOG_TTL_SECONDS

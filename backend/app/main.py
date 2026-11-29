@@ -12,7 +12,7 @@ settings = get_settings()
 app = FastAPI(
     title="Bol Kisan API",
     description="Deterministic mandi comparison API using clearly labelled demonstration data.",
-    version="1.0.0",
+    version="1.0.1",
 )
 
 if settings.parsed_allowed_origins:
@@ -34,6 +34,7 @@ def health() -> dict:
         "app": settings.app_name,
         "demo_data_available": True,
         "optional_tts_configured": settings.cartesia_configured,
+        "official_mandi_data_configured": settings.official_mandi_data_configured,
     }
 
 

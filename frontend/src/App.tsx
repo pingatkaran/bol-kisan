@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "./i18n";
 import { useSpeechRecognition } from "./hooks/useSpeechRecognition";
+import type { SpeechRecognitionError } from "./hooks/useSpeechRecognition";
 import { useSpeechSynthesis } from "./hooks/useSpeechSynthesis";
 import { compareMandis, getDemoData, getHealth, getIndianVoices } from "./services/api";
 import type { IndianVoice } from "./services/api";
@@ -45,6 +46,7 @@ function App() {
   const requestSession = useRef(0);
   const resultSpeechTimer = useRef<number | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
+  const languageSelectRef = useRef<HTMLSelectElement | null>(null);
   const [validationAttempted, setValidationAttempted] = useState(false);
   const copy = t(language);
   const activeSpeechLanguage = speechSelection === "auto" ? detectedSpeechLanguage : speechSelection;
@@ -114,6 +116,10 @@ function App() {
 
   const recognition = useSpeechRecognition(activeSpeechLanguage, handleTranscript);
   const synthesis = useSpeechSynthesis(enhancedTtsConfigured, selectedVoiceId);
+
+  useEffect(() => {
+    if (recognition.error && speechSelection === "auto") languageSelectRef.current?.focus();
+  }, [recognition.error, speechSelection]);
 
   const voiceGroups = useMemo(() => {
     const groups = new Map<string, IndianVoice[]>();
@@ -291,6 +297,7 @@ function App() {
           <label className="language-control">
             <span>{copy.language}</span>
             <select
+              ref={languageSelectRef}
               value={speechSelection}
               onChange={(event) => changeSpeechLanguage(event.target.value as "auto" | SpeechLanguage)}
             >
@@ -328,9 +335,15 @@ function App() {
               <p>{copy.browserNote}</p>
               {!recognition.supported && <p className="inline-message" role="status">{copy.unavailable}</p>}
               {recognition.error && (
-                <p className="inline-message" role="alert">
-                  {recognition.error === "permission" ? copy.permission : copy.unclear}
-                </p>
+                <div className="speech-recovery" role="alert">
+                  <p className="inline-message">
+                    {speechErrorMessage(recognition.error, copy)}
+                    {speechSelection === "auto" ? ` ${copy.chooseSpokenLanguage} (${activeSpeechLanguage}).` : ""}
+                  </p>
+                  {recognition.error !== "permission" && recognition.error !== "audio-capture" && (
+                    <button className="button secondary" onClick={recognition.start}>{copy.retryMicrophone}</button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -584,6 +597,15 @@ function buildSpokenResult(result: CompareResponse, data: DemoData | null, langu
 
 function draftNeedsClarification(draft: DraftRequest) {
   return !draft.crop_id || !draft.quantity || Number(draft.quantity) <= 0 || !draft.quantity_unit_confirmed || !draft.mandi_a_id || !draft.mandi_b_id;
+}
+
+function speechErrorMessage(error: SpeechRecognitionError, copy: ReturnType<typeof t>) {
+  if (error === "permission") return copy.permission;
+  if (error === "no-speech") return copy.noSpeech;
+  if (error === "audio-capture") return copy.audioCapture;
+  if (error === "network") return copy.speechNetwork;
+  if (error === "language") return copy.speechLanguage;
+  return copy.unclear;
 }
 
 function firstInvalidFieldId(draft: DraftRequest) {

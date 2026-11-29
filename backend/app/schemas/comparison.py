@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -92,3 +93,29 @@ class VoiceCatalogResponse(BaseModel):
     voices: list[IndianVoice]
     count: int
     default_voice_ids: dict[str, str]
+
+
+class OfficialMandiPrice(BaseModel):
+    state: str
+    district: str
+    market: str
+    commodity: str
+    variety: str
+    grade: str
+    arrival_date: date
+    min_price_per_quintal_inr: int
+    max_price_per_quintal_inr: int
+    modal_price_per_quintal_inr: int
+
+
+class OfficialMandiPriceResponse(BaseModel):
+    data_status: Literal["official_daily"]
+    is_live: Literal[False]
+    source_name: str
+    source_resource_id: str
+    source_url: str
+    price_basis: str
+    fetched_at: datetime
+    latest_arrival_date: date | None
+    stale: bool
+    records: list[OfficialMandiPrice]

@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     cartesia_api_version: str = "2026-08-14"
     request_timeout_seconds: float = 15.0
     voice_catalog_ttl_seconds: int = 3600
+    data_gov_in_api_key: str = ""
+    data_gov_in_resource_id: str = "9ef84268-d588-465a-a308-a864a43d0070"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -22,6 +24,10 @@ class Settings(BaseSettings):
     @property
     def cartesia_configured(self) -> bool:
         return bool(self.cartesia_api_key)
+
+    @property
+    def official_mandi_data_configured(self) -> bool:
+        return bool(self.data_gov_in_api_key)
 
 
 @lru_cache

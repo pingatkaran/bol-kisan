@@ -2,7 +2,7 @@
 
 **Date:** 29 November 2026
 
-**Release:** `v1.0.0`
+**Release:** `v1.0.1`
 
 **Deployment:** <https://bol-kisan.onrender.com>
 
@@ -18,11 +18,11 @@ The engineering and reviewer-handoff gates pass. The application, tests, screens
 
 | Check | Command | Result |
 |---|---|---|
-| Backend | `backend/.venv/bin/python -m pytest -q` | 13 passed; one upstream Starlette deprecation warning |
-| Frontend | `npm test -- --reporter=dot` | 23 passed across 5 files |
+| Backend | `backend/.venv/bin/python -m pytest -q` | 15 passed; one upstream Starlette deprecation warning |
+| Frontend | `npm test -- --reporter=dot` | 25 passed across 5 files |
 | Lint | `npm run lint` | Passed |
 | Production build | `npm run build` | Passed; 35 modules transformed |
-| Browser E2E | `npm run test:e2e -- --reporter=line` | 11 passed in 20.7 seconds |
+| Browser E2E | `npm run test:e2e -- --reporter=line` | 12 passed |
 | Production dependency audit | `npm audit --omit=dev` | 0 vulnerabilities |
 | Secret history scan | `gitleaks git . --redact` | 5 commits scanned; no leaks found |
 | PDF validation | `pdfinfo output/pdf/bol-kisan-pitch-deck.pdf` | 10 pages; 960 x 540; about 292 KB |
@@ -43,6 +43,8 @@ The deterministic Chrome suite verifies:
 - Actual mobile screenshots for welcome, review, confirmation, and result.
 
 Unit tests additionally verify that stale speech-recognition events cannot overwrite a newer state, an old utterance cannot end a newer one, and enhanced-audio failure cannot leave the interface permanently speaking.
+
+The voice recovery suite also verifies that a browser transcript is retained when Chrome ends without marking it final, browser error categories are preserved, and a no-speech result focuses the language selector with an immediate retry action.
 
 ## Clean startup evidence
 

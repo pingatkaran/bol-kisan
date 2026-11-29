@@ -9,7 +9,7 @@ All prices and transport costs are fixed demonstration records. The application 
 ## What works
 
 - English, Hindi, and Marathi interface copy
-- Automatic language detection and manual speech-recognition selection for India's 22 scheduled languages plus Indian English
+- Manual speech-recognition selection for India's 22 scheduled languages plus Indian English, with script detection after the browser returns a transcript
 - Browser speech recognition where the browser exposes the Web Speech API
 - Manual and sample-question fallbacks
 - Deterministic parsing for the documented sample phrases
@@ -93,6 +93,8 @@ The deterministic Playwright suite starts a local production build and covers de
 
 Chrome and other Chromium-based browsers may expose browser speech recognition. The language selector includes India's 22 scheduled languages plus Indian English. Automatic mode starts with the device/browser locale, detects distinctive writing systems from the returned transcript, and switches the active speech locale. Languages that share a script, especially Devanagari and Perso-Arabic languages, may require manual selection.
 
+The browser must choose a recognition locale before it can transcribe speech, so automatic mode cannot guarantee pre-transcription language detection. The selector states which browser locale is being used. If recognition fails, the app reports the actual failure category, focuses the language selector, and offers a microphone retry. Selecting the spoken language manually is the most reliable path for a live demonstration.
+
 Availability and language accuracy depend on the browser, operating system, device, and connection. Microphone access starts only after the microphone button is pressed. The app does not upload or persist recordings or transcripts.
 
 Browser speech synthesis is the no-key output. If the selected language voice is unavailable, the visible result remains usable.
@@ -111,6 +113,25 @@ CARTESIA_API_VERSION=2026-08-14
 
 When configured, the frontend requests server-generated audio and falls back to browser speech if the provider fails. The browser path remains available when this configuration is absent. Keys belong only in environment variables. Never use a `VITE_` variable for a provider key.
 
+## Optional official daily mandi prices
+
+The backend includes an opt-in `GET /api/market-prices` adapter for the Government of India AGMARKNET dataset published through data.gov.in resource `9ef84268-d588-465a-a308-a864a43d0070`. It returns source attribution, arrival date, min/modal/max wholesale prices per quintal, and a stale-data flag.
+
+Create a personal API key at data.gov.in and configure:
+
+```dotenv
+DATA_GOV_IN_API_KEY=
+DATA_GOV_IN_RESOURCE_ID=9ef84268-d588-465a-a308-a864a43d0070
+```
+
+Example after configuration:
+
+```text
+/api/market-prices?state=Maharashtra&commodity=Onion&market=Akola&market=Washim
+```
+
+This source is official daily reported data, not a real-time executable sale price. It is deliberately not used by the recommendation flow until the configured feed is verified for the selected markets, commodity names, freshness, and missing-record behavior. The existing sample calculation remains the safe fallback.
+
 ## Deploy to Render
 
 The root `render.yaml` defines one Docker web service. Its multi-stage root `Dockerfile` builds the React frontend, copies it into the FastAPI image, and serves the UI and API from one HTTPS origin. Local Docker Compose intentionally remains split into frontend and backend services for development.
@@ -119,7 +140,7 @@ Deployment steps:
 
 1. Create an empty GitHub repository and push this project to its default branch.
 2. In Render, select **New → Blueprint**, connect GitHub, and choose the repository. Render detects the root `render.yaml`.
-3. During Blueprint creation, enter `CARTESIA_API_KEY` for `bol-kisan`. It is optional for the core demo but required for the enhanced voice catalog and audio.
+3. During Blueprint creation, enter `CARTESIA_API_KEY` for enhanced voices. Optionally enter your personal `DATA_GOV_IN_API_KEY` to enable the official daily-price preview endpoint.
 4. Apply the Blueprint. It builds the root Dockerfile and creates the `bol-kisan` web service.
 5. Wait until the `/health` check passes, then open the service's public `.onrender.com` URL.
 6. Test one sample comparison, all three UI languages, voice playback, microphone permission, and the mobile layout on the deployed HTTPS URL.

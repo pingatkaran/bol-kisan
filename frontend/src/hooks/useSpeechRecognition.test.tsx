@@ -10,8 +10,9 @@ class FakeRecognition {
   interimResults = false;
   continuous = false;
   onresult: ResultHandler = null;
-  onerror = null;
+  onerror: ((event: { error: string }) => void) | null = null;
   onend: (() => void) | null = null;
+  onnomatch: (() => void) | null = null;
   start = vi.fn();
   stop = vi.fn();
   abort = vi.fn();
@@ -42,5 +43,28 @@ describe("useSpeechRecognition", () => {
     act(() => result.current.start());
     act(() => staleEnd?.());
     expect(result.current.isListening).toBe(true);
+  });
+
+  it("uses a non-final transcript when the browser ends without a final flag", () => {
+    FakeRecognition.instances = [];
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: FakeRecognition });
+    const onFinal = vi.fn();
+    const { result } = renderHook(() => useSpeechRecognition("mr-IN", onFinal));
+    act(() => result.current.start());
+    const instance = FakeRecognition.instances[0];
+    act(() => instance.onresult?.({ results: [{ 0: { transcript: "दहा क्विंटल कांदा" }, isFinal: false }] }));
+    act(() => instance.onend?.());
+    expect(onFinal).toHaveBeenCalledWith("दहा क्विंटल कांदा");
+    expect(result.current.error).toBeNull();
+  });
+
+  it("preserves the browser error category", () => {
+    FakeRecognition.instances = [];
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: FakeRecognition });
+    const { result } = renderHook(() => useSpeechRecognition("en-IN", vi.fn()));
+    act(() => result.current.start());
+    const instance = FakeRecognition.instances[0];
+    act(() => instance.onerror?.({ error: "network" }));
+    expect(result.current.error).toBe("network");
   });
 });

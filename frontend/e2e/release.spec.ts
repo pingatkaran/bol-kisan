@@ -92,7 +92,7 @@ test("automatic mode switches the active locale from the transcript", async ({ p
   await page.goto("/");
   await page.getByRole("button", { name: "Speak to compare mandis" }).click();
   await expect(page.locator(".app-shell")).toHaveAttribute("lang", "en-IN");
-  await expect(page.getByLabel("Language").locator("option:checked")).toHaveText("Auto detect · ta-IN");
+  await expect(page.getByLabel("Language").locator("option:checked")).toHaveText("Auto · browser language · ta-IN");
 });
 
 test("startup remains usable after a delayed cold start", async ({ page }) => {
@@ -149,6 +149,29 @@ test("microphone permission errors preserve the manual path", async ({ page }) =
   await page.getByRole("button", { name: "Speak to compare mandis" }).click();
   await expect(page.getByText("Microphone permission was denied. You can still enter the details.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Enter details" })).toBeEnabled();
+});
+
+test("no-speech explains the locale and focuses language recovery", async ({ page }) => {
+  await page.addInitScript(() => {
+    class NoSpeechRecognition {
+      lang = "en-IN";
+      interimResults = false;
+      continuous = false;
+      onresult = null;
+      onerror: ((event: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      onnomatch = null;
+      start() { this.onerror?.({ error: "no-speech" }); }
+      stop() { this.onend?.(); }
+      abort() {}
+    }
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: NoSpeechRecognition });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Speak to compare mandis" }).click();
+  await expect(page.getByText(/No speech reached the browser/)).toBeVisible();
+  await expect(page.getByLabel("Language")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Try microphone again" })).toBeVisible();
 });
 
 test("captures submission screenshots", async ({ page }) => {

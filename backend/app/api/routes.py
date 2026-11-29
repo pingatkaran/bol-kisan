@@ -1,8 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.core.config import Settings, get_settings
-from app.schemas.comparison import CompareRequest, CompareResponse, TTSRequest, VoiceCatalogResponse
+from app.schemas.comparison import (
+    CompareRequest,
+    CompareResponse,
+    OfficialMandiPriceResponse,
+    TTSRequest,
+    VoiceCatalogResponse,
+)
 from app.services.comparison import compare_mandis, load_demo_data
+from app.services.market_data import fetch_official_mandi_prices
 
 
 router = APIRouter(prefix="/api")
@@ -44,4 +51,19 @@ async def indian_voices(settings: Settings = Depends(get_settings)) -> VoiceCata
         voices=voices,
         count=len(voices),
         default_voice_ids=DEFAULT_VOICE_IDS,
+    )
+
+
+@router.get("/market-prices", response_model=OfficialMandiPriceResponse)
+async def official_market_prices(
+    state: str = Query(min_length=2, max_length=80),
+    commodity: str = Query(min_length=2, max_length=80),
+    market: list[str] = Query(default=[]),
+    settings: Settings = Depends(get_settings),
+) -> OfficialMandiPriceResponse:
+    return await fetch_official_mandi_prices(
+        settings=settings,
+        state=state,
+        commodity=commodity,
+        markets=market,
     )

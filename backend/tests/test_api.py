@@ -1,9 +1,14 @@
+import asyncio
+from datetime import date
+
+import httpx
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core.config import Settings
 from app.schemas.comparison import TTSRequest
 from app.services.tts import build_cartesia_payload
+from app.services.market_data import fetch_official_mandi_prices
 
 
 client = TestClient(app)
@@ -25,6 +30,7 @@ def test_health_reports_demo_and_optional_tts_state() -> None:
     assert response.status_code == 200
     assert response.json()["demo_data_available"] is True
     assert response.json()["optional_tts_configured"] is False
+    assert response.json()["official_mandi_data_configured"] is False
 
 
 def test_golden_onion_comparison() -> None:
@@ -119,3 +125,66 @@ def test_cartesia_accepts_an_expanded_indian_locale() -> None:
     payload = build_cartesia_payload(TTSRequest(text="வணக்கம்", language="ta-IN"), settings)
     assert payload["locale"] == "ta-IN"
     assert payload["voice"] == "d4470f50-295e-4e11-82a2-158d45bf6abc"
+
+
+def test_unconfigured_official_market_data_returns_controlled_error() -> None:
+    response = client.get(
+        "/api/market-prices",
+        params={"state": "Maharashtra", "commodity": "Onion", "market": ["Akola", "Washim"]},
+    )
+    assert response.status_code == 503
+    assert "not configured" in response.json()["detail"]
+
+
+def test_official_market_data_is_normalized_and_labelled_daily() -> None:
+    today = date.today().strftime("%d/%m/%Y")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["filters[state]"] == "Maharashtra"
+        assert request.url.params["filters[commodity]"] == "Onion"
+        return httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "state": "Maharashtra",
+                        "district": "Akola",
+                        "market": "Akola",
+                        "commodity": "Onion",
+                        "variety": "Other",
+                        "grade": "FAQ",
+                        "arrival_date": today,
+                        "min_price": "1200",
+                        "max_price": "1500",
+                        "modal_price": "1350",
+                    },
+                    {
+                        "state": "Maharashtra",
+                        "district": "Pune",
+                        "market": "Pune",
+                        "commodity": "Onion",
+                        "variety": "Other",
+                        "grade": "FAQ",
+                        "arrival_date": today,
+                        "min_price": "0",
+                        "max_price": "0",
+                        "modal_price": "0",
+                    },
+                ]
+            },
+        )
+
+    result = asyncio.run(
+        fetch_official_mandi_prices(
+            settings=Settings(data_gov_in_api_key="test-key"),
+            state="Maharashtra",
+            commodity="Onion",
+            markets=["Akola"],
+            transport=httpx.MockTransport(handler),
+        )
+    )
+    assert result.data_status == "official_daily"
+    assert result.is_live is False
+    assert result.stale is False
+    assert result.records[0].modal_price_per_quintal_inr == 1350
+    assert result.records[0].market == "Akola"
