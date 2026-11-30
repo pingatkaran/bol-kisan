@@ -38,6 +38,7 @@ export const uiLanguageForSpeech: Partial<Record<SpeechLanguage, Language>> = {
   "en-IN": "en",
   "hi-IN": "hi",
   "mr-IN": "mr",
+  "gu-IN": "gu",
 };
 
 export function initialSpeechLanguage(): SpeechLanguage {

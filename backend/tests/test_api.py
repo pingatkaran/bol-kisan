@@ -1000,7 +1000,7 @@ def test_all_india_live_catalog_and_cross_state_comparison(tmp_path: Path) -> No
             )
             assert compare_res.status_code == 200
             body = compare_res.json()
-            assert body["crop"]["labels"]["en"] == "Wheat"
+            assert body["crop"]["labels"] == {"en": "Wheat", "hi": "गेहूँ", "mr": "गहू", "gu": "ઘઉં"}
             assert body["results"][0]["mandi_name"] == "Gondal APMC (Gujarat)"
             assert body["results"][1]["mandi_name"] == "Indore APMC (Madhya Pradesh)"
             assert body["results"][0]["transport_cost_per_lot_inr"] == 0

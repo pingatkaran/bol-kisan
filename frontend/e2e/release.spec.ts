@@ -286,3 +286,89 @@ test("captures submission screenshots", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Higher estimated net at Washim" })).toBeVisible();
   await page.screenshot({ path: path.join(screenshotDir, "bol-kisan-result.png"), fullPage: true });
 });
+
+test("switching language to Gujarati and Hindi updates UI,TTS locale, and fits 1280x720", async ({ page }) => {
+  const ttsPayloads: Array<{ text: string; language: string; voice_id: string | null }> = [];
+  await page.unroute("**/health");
+  await page.route("**/health", (route) =>
+    route.fulfill({ json: { status: "ok", optional_tts_configured: true, official_mandi_data_configured: false } }),
+  );
+  await page.route("**/api/voices", (route) =>
+    route.fulfill({
+      json: {
+        voices: [
+          { id: "v-en", name: "Krishna", language: "en", language_name: "Indian English", gender: "male", tagline: "Warm" },
+          { id: "v-gu", name: "Amit", language: "gu", language_name: "Gujarati", gender: "male", tagline: "Friendly" },
+          { id: "v-hi", name: "Sneha", language: "hi", language_name: "Hindi", gender: "female", tagline: "Clear" },
+        ],
+        count: 3,
+        default_voice_ids: { "en-IN": "v-en", "gu-IN": "v-gu", "hi-IN": "v-hi" },
+      },
+    }),
+  );
+  await page.unroute("**/api/demo-data");
+  await page.route("**/api/demo-data", (route) =>
+    route.fulfill({
+      json: {
+        ...demoData,
+        crops: [{ id: "onion", labels: { en: "Onion", hi: "प्याज़", mr: "कांदा", gu: "ડુંગળી" }, aliases: ["onion", "ડુંગળી"], markets: {} }],
+        mandis: [
+          { id: "akola", labels: { en: "Akola", hi: "अकोला", mr: "अकोला", gu: "અકોલા" }, aliases: ["akola", "અકોલા"] },
+          { id: "washim", labels: { en: "Washim", hi: "वाशिम", mr: "वाशिम", gu: "વાશિમ" }, aliases: ["washim", "વાશિમ"] },
+        ],
+      },
+    }),
+  );
+  await page.unroute("**/api/compare");
+  await page.route("**/api/compare", (route) =>
+    route.fulfill({
+      json: {
+        ...comparison,
+        crop: { id: "onion", labels: { en: "Onion", hi: "प्याज़", mr: "कांदा", gu: "ડુંગળી" } },
+      },
+    }),
+  );
+  await page.unroute("**/api/tts");
+  await page.route("**/api/tts", async (route) => {
+    ttsPayloads.push(route.request().postDataJSON() as { text: string; language: string; voice_id: string | null });
+    await route.fulfill({ status: 200, contentType: "audio/mpeg", body: Buffer.from("fake-mp3") });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await page.getByLabel("Voice").selectOption("v-en");
+  await page.getByLabel("Language").selectOption("gu-IN");
+  await expect(page.locator(".app-shell")).toHaveAttribute("lang", "gu-IN");
+  await expect(page.getByLabel("અવાજ")).toHaveValue("");
+  await expect(page.getByRole("heading", { name: "તમારો પાક. તમારી બે મંડી. એક સ્પષ્ટ સરખામણી." })).toBeVisible();
+
+  const fitsWindow = () =>
+    page.evaluate(
+      () =>
+        document.documentElement.scrollHeight <= document.documentElement.clientHeight &&
+        document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+  expect(await fitsWindow()).toBe(true);
+
+  await page.getByRole("button", { name: "નમૂનો પ્રશ્ન અજમાવો" }).click();
+  await expect(page.getByRole("heading", { name: "માહિતી તપાસો" })).toBeVisible();
+  expect(await fitsWindow()).toBe(true);
+
+  await page.getByRole("button", { name: "આગળ વધો" }).click();
+  await expect(page.getByRole("heading", { name: "સરખામણી માટે તૈયાર?" })).toBeVisible();
+  expect(await fitsWindow()).toBe(true);
+
+  await page.getByRole("button", { name: "હા, સરખામણી કરો" }).click();
+  await expect(page.getByRole("heading", { name: "વધુ અંદાજિત ચોખ્ખી રકમ વાશિમ" })).toBeVisible();
+  expect(await fitsWindow()).toBe(true);
+  expect(ttsPayloads.at(-1)?.language).toBe("gu-IN");
+  expect(ttsPayloads.at(-1)?.voice_id).toBeNull();
+  expect(ttsPayloads.at(-1)?.text).toContain("ડુંગળી");
+
+  await page.getByLabel("ભાષા").selectOption("hi-IN");
+  await expect(page.locator(".app-shell")).toHaveAttribute("lang", "hi-IN");
+  await expect(page.getByRole("heading", { name: "अधिक अनुमानित शुद्ध राशि वाशिम" })).toBeVisible();
+  expect(await fitsWindow()).toBe(true);
+  expect(ttsPayloads.at(-1)?.language).toBe("hi-IN");
+  expect(ttsPayloads.at(-1)?.text).toContain("प्याज़");
+});

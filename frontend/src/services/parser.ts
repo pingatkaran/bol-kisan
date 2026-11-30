@@ -4,64 +4,88 @@ const numberWords: Array<[string, number]> = [
   ["twenty five", 25],
   ["पंचवीस", 25],
   ["पच्चीस", 25],
+  ["પચ્ચીસ", 25],
   ["hundred", 100],
   ["शंभर", 100],
   ["सौ", 100],
+  ["સો", 100],
   ["twenty", 20],
   ["वीस", 20],
   ["बीस", 20],
+  ["વીસ", 20],
   ["fifteen", 15],
   ["पंधरा", 15],
   ["पंद्रह", 15],
+  ["પંદર", 15],
   ["twelve", 12],
   ["बारा", 12],
   ["बारह", 12],
+  ["બાર", 12],
   ["eleven", 11],
   ["अकरा", 11],
   ["ग्यारह", 11],
+  ["અગિયાર", 11],
   ["thirty", 30],
   ["तीस", 30],
+  ["ત્રીસ", 30],
   ["forty", 40],
   ["चाळीस", 40],
   ["चालीस", 40],
+  ["ચાળીસ", 40],
   ["fifty", 50],
   ["पन्नास", 50],
   ["पचास", 50],
+  ["પચાસ", 50],
   ["ten", 10],
   ["दहा", 10],
   ["दस", 10],
+  ["દસ", 10],
   ["nine", 9],
   ["नऊ", 9],
   ["नौ", 9],
+  ["નવ", 9],
   ["eight", 8],
   ["आठ", 8],
+  ["આઠ", 8],
   ["seven", 7],
   ["सात", 7],
+  ["સાત", 7],
   ["six", 6],
   ["सहा", 6],
   ["छह", 6],
+  ["છ", 6],
   ["five", 5],
   ["पाच", 5],
   ["पाँच", 5],
   ["पांच", 5],
+  ["પાંચ", 5],
   ["four", 4],
   ["चार", 4],
+  ["ચાર", 4],
   ["three", 3],
   ["तीन", 3],
+  ["ત્રણ", 3],
   ["two", 2],
   ["दोन", 2],
   ["दो", 2],
+  ["બે", 2],
   ["one", 1],
   ["एक", 1],
+  ["એક", 1],
   ["half", 0.5],
   ["अर्धा", 0.5],
   ["आधा", 0.5],
+  ["અડધો", 0.5],
+  ["અડધી", 0.5],
 ];
 
 const DEVANAGARI_DIGITS = "०१२३४५६७८९";
+const GUJARATI_DIGITS = "૦૧૨૩૪૫૬૭૮૯";
 
 function normalizeTranscript(transcript: string): string {
-  const asciiDigits = transcript.replace(/[०-९]/g, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
+  const asciiDigits = transcript
+    .replace(/[०-९]/g, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)))
+    .replace(/[૦-૯]/g, (digit) => String(GUJARATI_DIGITS.indexOf(digit)));
   return asciiDigits
     .toLocaleLowerCase()
     // Join thousand-separated numbers like 1,000 or 1,00,000 before stripping punctuation.
@@ -86,8 +110,8 @@ function findTermIndex(text: string, alias: string): number {
     return exactMatch.index + (exactMatch[0].length - exactMatch[1].length);
   }
 
-  // Allow Devanagari case/postposition suffixes and oblique stems (e.g. कांदा -> कांद्यासाठी, अकोला -> अकोल्यात).
-  if (/[\u0900-\u097F]/.test(normalizedAlias) && normalizedAlias.length >= 3) {
+  // Allow Devanagari and Gujarati case/postposition suffixes (e.g. कांदा -> कांद्यासाठी, અકોલા -> અકોલામાં).
+  if (/[\u0900-\u097F\u0A80-\u0AFF]/.test(normalizedAlias) && normalizedAlias.length >= 3) {
     const stems = [normalizedAlias];
     if (normalizedAlias.endsWith("ा")) {
       stems.push(`${normalizedAlias.slice(0, -1)}्या`);
@@ -118,19 +142,23 @@ function findEarliestAliasIndex(text: string, aliases: string[]): number {
 }
 
 const LIVE_CROP_ALIASES: Array<[string, string[]]> = [
-  ["Onion", ["onion", "प्याज", "प्याज़", "कांदा", "कांद्या", "kanda"]],
-  ["Tomato", ["tomato", "टमाटर", "टोमॅटो", "tamatar"]],
-  ["Cotton", ["cotton", "कपास", "कापूस", "kapas"]],
-  ["Wheat", ["wheat", "गेहूं", "गेहूँ", "गहू", "gehu", "gahu"]],
-  ["Potato", ["potato", "आलू", "बटाटा", "batata", "aloo"]],
-  ["Soyabean", ["soyabean", "soybean", "सोयाबीन"]],
-  ["Paddy(Dhan)(Common)", ["paddy", "धान", "भात", "rice", "चावल", "तांदूळ"]],
-  ["Rice", ["rice", "चावल", "तांदूळ"]],
-  ["Maize", ["maize", "corn", "मक्का", "मका"]],
-  ["Mustard", ["mustard", "सरसों", "मोहरी"]],
-  ["Bengal Gram(Gram)(Whole)", ["gram", "chana", "चना", "हरभरा"]],
-  ["Banana", ["banana", "केला", "केळी"]],
-  ["Apple", ["apple", "सेब", "सफरचंद"]],
+  ["Onion", ["onion", "प्याज", "प्याज़", "कांदा", "कांद्या", "ડુંગળી", "કાંદા", "kanda"]],
+  ["Tomato", ["tomato", "टमाटर", "टोमॅटो", "ટામેટા", "ટામેટું", "tamatar"]],
+  ["Cotton", ["cotton", "कपास", "कापूस", "કપાસ", "kapas"]],
+  ["Wheat", ["wheat", "गेहूं", "गेहूँ", "गहू", "ઘઉં", "gehu", "gahu"]],
+  ["Potato", ["potato", "आलू", "बटाटा", "બટાકા", "બટાટા", "batata", "aloo"]],
+  ["Soyabean", ["soyabean", "soybean", "सोयाबीन", "સોયાબીન"]],
+  ["Paddy(Dhan)(Common)", ["paddy", "धान", "भात", "ડાંગર", "rice", "चावल", "तांदूळ", "ચોખા"]],
+  ["Rice", ["rice", "चावल", "तांदूळ", "ચોખા"]],
+  ["Maize", ["maize", "corn", "मक्का", "मका", "મકાઈ"]],
+  ["Mustard", ["mustard", "सरसों", "मोहरी", "રાઈ"]],
+  ["Groundnut", ["groundnut", "peanut", "मूंगफली", "मूँगफली", "भुईमूग", "મગફળી"]],
+  ["Garlic", ["garlic", "लहसुन", "लसूण", "લસણ"]],
+  ["Cummin Seed(Jeera)", ["cumin", "jeera", "जीरा", "जिरे", "જીરું"]],
+  ["Castor Seed", ["castor", "अरंडी", "एरंडी", "એરંડા"]],
+  ["Bengal Gram(Gram)(Whole)", ["gram", "chana", "चना", "हरभरा", "ચણા"]],
+  ["Banana", ["banana", "केला", "केळी", "કેળા"]],
+  ["Apple", ["apple", "सेब", "सफरचंद", "સફરજન"]],
 ];
 
 function stripMarketAffixes(value: string): string {
@@ -245,13 +273,17 @@ export function parseTranscript(
     findTermIndex(normalized, "kilograms") !== -1 ||
     findTermIndex(normalized, "किलो") !== -1 ||
     findTermIndex(normalized, "किलोग्राम") !== -1 ||
-    findTermIndex(normalized, "किग्रॅ") !== -1;
+    findTermIndex(normalized, "किग्रॅ") !== -1 ||
+    findTermIndex(normalized, "કિલો") !== -1 ||
+    findTermIndex(normalized, "કિલોગ્રામ") !== -1 ||
+    findTermIndex(normalized, "કિગ્રા") !== -1;
 
   const mentionsQuintal =
     findTermIndex(normalized, "quintal") !== -1 ||
     findTermIndex(normalized, "quintals") !== -1 ||
     findTermIndex(normalized, "qtl") !== -1 ||
-    findTermIndex(normalized, "क्विंटल") !== -1;
+    findTermIndex(normalized, "क्विंटल") !== -1 ||
+    findTermIndex(normalized, "ક્વિન્ટલ") !== -1;
 
   const quantityUnit = mentionsKg && !mentionsQuintal ? "kg" : "quintal";
 

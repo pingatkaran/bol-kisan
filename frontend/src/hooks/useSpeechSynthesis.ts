@@ -104,9 +104,10 @@ export function useSpeechSynthesis(enhancedConfigured = false, selectedVoiceId =
   );
 
   const speak = useCallback(
-    (text: string, language: SpeechLanguage) => {
+    (text: string, language: SpeechLanguage, voiceIdOverride?: string) => {
       stop();
       const session = playbackSessionRef.current;
+      const effectiveVoiceId = voiceIdOverride !== undefined ? voiceIdOverride : selectedVoiceId;
       setPlaybackError(false);
       if (!text.trim()) return;
       if (!enhancedConfigured) {
@@ -114,7 +115,7 @@ export function useSpeechSynthesis(enhancedConfigured = false, selectedVoiceId =
         return;
       }
 
-      const cacheKey = `${language}|${selectedVoiceId}|${text}`;
+      const cacheKey = `${language}|${effectiveVoiceId}|${text}`;
       const cachedBlob = audioCacheRef.current.get(cacheKey);
       if (cachedBlob) {
         setIsSpeaking(true);
@@ -131,7 +132,7 @@ export function useSpeechSynthesis(enhancedConfigured = false, selectedVoiceId =
         body: JSON.stringify({
           text,
           language,
-          voice_id: selectedVoiceId || null,
+          voice_id: effectiveVoiceId || null,
           audio_format: "mp3",
         }),
         signal: controller.signal,

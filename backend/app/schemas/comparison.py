@@ -39,6 +39,7 @@ class LocalizedLabel(BaseModel):
     en: str
     hi: str
     mr: str
+    gu: str | None = None
 
 
 class CropSummary(BaseModel):

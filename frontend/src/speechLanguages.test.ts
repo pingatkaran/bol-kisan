@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { detectSpeechLanguage, indianSpeechLanguages } from "./speechLanguages";
+import { detectSpeechLanguage, indianSpeechLanguages, uiLanguageForSpeech } from "./speechLanguages";
 
 describe("Indian speech languages", () => {
   it("offers all scheduled Indian languages plus Indian English", () => {
     expect(indianSpeechLanguages).toHaveLength(23);
+    expect(uiLanguageForSpeech).toMatchObject({
+      "en-IN": "en",
+      "hi-IN": "hi",
+      "mr-IN": "mr",
+      "gu-IN": "gu",
+    });
   });
 
   it.each([

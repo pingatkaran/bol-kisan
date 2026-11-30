@@ -504,4 +504,169 @@ describe("Bol Kisan flow", () => {
     await waitFor(() => expect(screen.getByLabelText("Second mandi")).toHaveFocus());
     expect(screen.queryByRole("heading", { name: "Ready to compare?" })).not.toBeInTheDocument();
   });
+
+  it("translates website UI, clears mismatched voice, and speaks Hindi/Gujarati via /api/tts", async () => {
+    const user = userEvent.setup();
+    const ttsCalls: Array<{ text: string; language: string; voice_id: string | null }> = [];
+    const guDemoData = {
+      ...demoData,
+      crops: [{
+        id: "onion",
+        labels: { en: "Onion", hi: "प्याज़", mr: "कांदा", gu: "ડુંગળી" },
+        aliases: ["onion", "प्याज़", "कांदा", "ડુંગળી"],
+        markets: {},
+      }],
+      mandis: [
+        { id: "akola", labels: { en: "Akola", hi: "अकोला", mr: "अकोला", gu: "અકોલા" }, aliases: ["akola", "અકોલા"] },
+        { id: "washim", labels: { en: "Washim", hi: "वाशिम", mr: "वाशिम", gu: "વાશિમ" }, aliases: ["washim", "વાશિમ"] },
+      ],
+    };
+    const guComparison = {
+      ...comparison,
+      crop: { id: "onion", labels: { en: "Onion", hi: "प्याज़", mr: "कांदा", gu: "ડુંગળી" } },
+    };
+
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", optional_tts_configured: true, official_mandi_data_configured: false }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/demo-data")) return new Response(JSON.stringify(guDemoData), { status: 200 });
+      if (url.endsWith("/api/voices")) {
+        return new Response(
+          JSON.stringify({
+            voices: [
+              { id: "v-en", name: "Krishna", language: "en", language_name: "Indian English", gender: "male", tagline: "Warm" },
+              { id: "v-hi", name: "Sneha", language: "hi", language_name: "Hindi", gender: "female", tagline: "Clear" },
+              { id: "v-gu", name: "Amit", language: "gu", language_name: "Gujarati", gender: "male", tagline: "Friendly" },
+            ],
+            count: 3,
+            default_voice_ids: { "en-IN": "v-en", "hi-IN": "v-hi", "gu-IN": "v-gu" },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/compare")) return new Response(JSON.stringify(guComparison), { status: 200 });
+      if (url.endsWith("/api/tts")) {
+        ttsCalls.push(JSON.parse(String(init?.body ?? "{}")) as { text: string; language: string; voice_id: string | null });
+        return new Response(new Blob(["fake-mp3"], { type: "audio/mpeg" }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }));
+
+    render(<App />);
+    const voiceSelect = await screen.findByLabelText("Voice");
+    await user.selectOptions(voiceSelect, "v-en");
+    expect(voiceSelect).toHaveValue("v-en");
+
+    // Switch Language to Gujarati: UI translates, html lang updates, incompatible English voice clears.
+    await user.selectOptions(screen.getByLabelText("Language"), "gu-IN");
+    expect(document.documentElement.lang).toBe("gu-IN");
+    expect(screen.getByRole("heading", { name: "તમારો પાક. તમારી બે મંડી. એક સ્પષ્ટ સરખામણી." })).toBeInTheDocument();
+    expect(screen.getByLabelText("અવાજ")).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: "નમૂનો પ્રશ્ન અજમાવો" }));
+    expect(await screen.findByRole("heading", { name: "માહિતી તપાસો" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "આગળ વધો" }));
+
+    expect(await screen.findByRole("heading", { name: "સરખામણી માટે તૈયાર?" })).toBeVisible();
+    expect(screen.getByText(/ડુંગળી, 10 ક્વિન્ટલ, અકોલા — વાશિમ/)).toBeInTheDocument();
+    expect(ttsCalls.at(-1)).toMatchObject({
+      language: "gu-IN",
+      voice_id: null,
+    });
+    expect(ttsCalls.at(-1)?.text).toContain("ડુંગળી");
+
+    await user.click(screen.getByRole("button", { name: "હા, સરખામણી કરો" }));
+    expect(await screen.findByRole("heading", { name: "વધુ અંદાજિત ચોખ્ખી રકમ વાશિમ" })).toBeVisible();
+    expect(ttsCalls.at(-1)).toMatchObject({
+      language: "gu-IN",
+      voice_id: null,
+    });
+    expect(ttsCalls.at(-1)?.text).toContain("વધુ અંદાજિત ચોખ્ખી રકમ વાશિમ");
+
+    // Switching Language on the Result screen to Hindi updates UI and speaks Hindi immediately.
+    await user.selectOptions(screen.getByLabelText("ભાષા"), "hi-IN");
+    expect(document.documentElement.lang).toBe("hi-IN");
+    expect(screen.getByRole("heading", { name: "अधिक अनुमानित शुद्ध राशि वाशिम" })).toBeVisible();
+    expect(ttsCalls.at(-1)).toMatchObject({
+      language: "hi-IN",
+      voice_id: null,
+    });
+    expect(ttsCalls.at(-1)?.text).toContain("प्याज़");
+    expect(ttsCalls.at(-1)?.text).toContain("अधिक अनुमानित शुद्ध राशि वाशिम");
+  });
+
+  it("localizes common All-India crops and states in Hindi and Gujarati Live results", async () => {
+    const user = userEvent.setup();
+    const liveCatalog = {
+      states: ["Gujarat", "Madhya Pradesh"],
+      crops: ["Wheat"],
+      markets: [
+        { market: "Gondal APMC", district: "Rajkot", state: "Gujarat", crop_indices: [0] },
+        { market: "Indore APMC", district: "Indore", state: "Madhya Pradesh", crop_indices: [0] },
+      ],
+    };
+    const ttsCalls: Array<{ text: string; language: string }> = [];
+
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/demo-data")) return new Response(JSON.stringify(demoData), { status: 200 });
+      if (url.endsWith("/health")) {
+        return new Response(
+          JSON.stringify({ status: "ok", optional_tts_configured: true, official_mandi_data_configured: true }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/voices")) {
+        return new Response(JSON.stringify({ voices: [], count: 0, default_voice_ids: {} }), { status: 200 });
+      }
+      if (url.endsWith("/api/live-catalog")) return new Response(JSON.stringify(liveCatalog), { status: 200 });
+      if (url.endsWith("/api/compare")) {
+        return new Response(
+          JSON.stringify({
+            ...comparison,
+            data_status: "official_daily",
+            crop: { id: "Wheat", labels: { en: "Wheat", hi: "गेहूँ", mr: "गहू", gu: "ઘઉં" } },
+            results: [
+              { mandi_id: "Gondal APMC", mandi_name: "Gondal APMC (Gujarat)", price_per_quintal_inr: 2650, gross_proceeds_inr: 26500, transport_cost_per_lot_inr: 0, estimated_net_proceeds_inr: 26500, variety: "Lokwan" },
+              { mandi_id: "Indore APMC", mandi_name: "Indore APMC (Madhya Pradesh)", price_per_quintal_inr: 2900, gross_proceeds_inr: 29000, transport_cost_per_lot_inr: 0, estimated_net_proceeds_inr: 29000, variety: "Sharbati" },
+            ],
+            recommended_mandi_id: "Indore APMC",
+            net_difference_inr: 2500,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/tts")) {
+        ttsCalls.push(JSON.parse(String(init?.body ?? "{}")) as { text: string; language: string });
+        return new Response(new Blob(["fake-mp3"], { type: "audio/mpeg" }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }));
+
+    render(<App />);
+    const modeSelect = await screen.findByLabelText("Data mode");
+    await waitFor(() => expect((screen.getByRole("option", { name: "Live daily prices" }) as HTMLOptionElement).disabled).toBe(false));
+    await user.selectOptions(modeSelect, "live");
+    await user.selectOptions(screen.getByLabelText("Language"), "gu-IN");
+    await user.click(screen.getByRole("button", { name: "માહિતી ભરો" }));
+    await user.type(screen.getByLabelText("પાક"), "Wheat");
+    await user.type(screen.getByLabelText("જથ્થો"), "10");
+    await user.type(screen.getByLabelText("પહેલી મંડી"), "Gondal APMC (Rajkot, Gujarat)");
+    await user.type(screen.getByLabelText("બીજી મંડી"), "Indore APMC (Indore, Madhya Pradesh)");
+    await user.click(screen.getByRole("button", { name: "આગળ વધો" }));
+
+    expect(screen.getByText(/ઘઉં, 10 ક્વિન્ટલ, Gondal APMC \(Rajkot, ગુજરાત\) — Indore APMC \(Indore, મધ્ય પ્રદેશ\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "હા, સરખામણી કરો" }));
+    expect(await screen.findByRole("heading", { name: "વધુ અંદાજિત ચોખ્ખી રકમ Indore APMC (મધ્ય પ્રદેશ)" })).toBeVisible();
+    expect(screen.getByText("ઘઉં")).toBeInTheDocument();
+    expect(screen.getAllByText("જાત")).toHaveLength(2);
+    expect(ttsCalls.at(-1)?.language).toBe("gu-IN");
+    expect(ttsCalls.at(-1)?.text).toContain("ઘઉં");
+    expect(ttsCalls.at(-1)?.text).toContain("મધ્ય પ્રદેશ");
+  });
 });

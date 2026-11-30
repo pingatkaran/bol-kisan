@@ -26,6 +26,54 @@ from app.services.market_data import FRESHNESS_MAX_DAYS, IST_ZONE, fetch_officia
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "demo_mandis.json"
 MAX_QUINTALS = Decimal("1000")
 
+COMMON_CROP_LABELS: dict[str, dict[str, str]] = {
+    "wheat": {"hi": "गेहूँ", "mr": "गहू", "gu": "ઘઉં"},
+    "potato": {"hi": "आलू", "mr": "बटाटा", "gu": "બટાકા"},
+    "soyabean": {"hi": "सोयाबीन", "mr": "सोयाबीन", "gu": "સોયાબીન"},
+    "soybean": {"hi": "सोयाबीन", "mr": "सोयाबीन", "gu": "સોયાબીન"},
+    "paddy(dhan)(common)": {"hi": "धान", "mr": "भात", "gu": "ડાંગર"},
+    "rice": {"hi": "चावल", "mr": "तांदूळ", "gu": "ચોખા"},
+    "maize": {"hi": "मक्का", "mr": "मका", "gu": "મકાઈ"},
+    "mustard": {"hi": "सरसों", "mr": "मोहरी", "gu": "રાઈ"},
+    "groundnut": {"hi": "मूँगफली", "mr": "भुईमूग", "gu": "મગફળી"},
+    "garlic": {"hi": "लहसुन", "mr": "लसूण", "gu": "લસણ"},
+    "cummin seed(jeera)": {"hi": "जीरा", "mr": "जिरे", "gu": "જીરું"},
+    "castor seed": {"hi": "अरंडी", "mr": "एरंडी", "gu": "એરંડા"},
+    "banana": {"hi": "केला", "mr": "केळी", "gu": "કેળા"},
+    "apple": {"hi": "सेब", "mr": "सफरचंद", "gu": "સફરજન"},
+    "green chilli": {"hi": "हरी मिर्च", "mr": "हिरवी मिरची", "gu": "લીલા મરચા"},
+    "coriander(leaves)": {"hi": "हरा धनिया", "mr": "कोथिंबीर", "gu": "લીલા ધાણા"},
+    "coriander seed": {"hi": "धनिया", "mr": "धणे", "gu": "ધાણા"},
+    "turmeric": {"hi": "हल्दी", "mr": "हळद", "gu": "હળદર"},
+    "bengal gram(gram)(whole)": {"hi": "चना", "mr": "हरभरा", "gu": "ચણા"},
+    "arhar (tur/red gram)(whole)": {"hi": "अरहर (तूर)", "mr": "तूर", "gu": "તુવેર"},
+    "green gram (moong)(whole)": {"hi": "मूँग", "mr": "मूग", "gu": "મગ"},
+    "black gram (urd beans)(whole)": {"hi": "उड़द", "mr": "उडीद", "gu": "અડદ"},
+    "bajra(pearl millet/cumbu)": {"hi": "बाजरा", "mr": "बाजरी", "gu": "બાજરી"},
+    "jowar(sorghum)": {"hi": "ज्वार", "mr": "ज्वारी", "gu": "જુવાર"},
+    "brinjal": {"hi": "बैंगन", "mr": "वांगी", "gu": "રીંગણ"},
+    "cabbage": {"hi": "पत्तागोभी", "mr": "कोबी", "gu": "કોબીજ"},
+    "cauliflower": {"hi": "फूलगोभी", "mr": "फ्लॉवर", "gu": "ફુલાવર"},
+    "bhindi(ladies finger)": {"hi": "भिंडी", "mr": "भेंडी", "gu": "ભીંડા"},
+    "lemon": {"hi": "नींबू", "mr": "लिंबू", "gu": "લીંબુ"},
+    "mango": {"hi": "आम", "mr": "आंबा", "gu": "કેરી"},
+    "pomegranate": {"hi": "अनार", "mr": "डाळिंब", "gu": "દાડમ"},
+    "ginger(green)": {"hi": "अदरक", "mr": "आले", "gu": "આદુ"},
+    "sesamum(sesame,gingelly,til)": {"hi": "तिल", "mr": "तीळ", "gu": "તલ"},
+}
+
+
+def _build_crop_label(commodity_name: str) -> LocalizedLabel:
+    localized = COMMON_CROP_LABELS.get(commodity_name.strip().casefold())
+    if localized:
+        return LocalizedLabel(
+            en=commodity_name,
+            hi=localized["hi"],
+            mr=localized["mr"],
+            gu=localized["gu"],
+        )
+    return LocalizedLabel(en=commodity_name, hi=commodity_name, mr=commodity_name, gu=commodity_name)
+
 
 @lru_cache
 def load_demo_data() -> dict[str, Any]:
@@ -156,10 +204,7 @@ async def compare_live_mandis(
     crop_summary = (
         CropSummary(id=demo_crop["id"], labels=LocalizedLabel(**demo_crop["labels"]))
         if demo_crop
-        else CropSummary(
-            id=commodity_name,
-            labels=LocalizedLabel(en=commodity_name, hi=commodity_name, mr=commodity_name),
-        )
+        else CropSummary(id=commodity_name, labels=_build_crop_label(commodity_name))
     )
 
     slots = []

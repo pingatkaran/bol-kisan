@@ -8,6 +8,13 @@ import { ApiError, compareMandis, getDemoData, getHealth, getIndianVoices, getLi
 import type { IndianVoice } from "./services/api";
 import { parseTranscript } from "./services/parser";
 import { detectSpeechLanguage, indianSpeechLanguages, initialSpeechLanguage, uiLanguageForSpeech } from "./speechLanguages";
+import {
+  getLocalizedLabel,
+  localizeCropName,
+  localizeMandiDisplay,
+  localizeStateName,
+  resolveCropEnglishName,
+} from "./localization";
 import type {
   CompareResponse,
   ConversationStep,
@@ -34,15 +41,17 @@ const samples: Record<Language, string> = {
   en: "Compare onion, ten quintals, Akola and Washim",
   hi: "दस क्विंटल प्याज़ के लिए अकोला और वाशिम की तुलना करें",
   mr: "दहा क्विंटल कांद्यासाठी अकोला आणि वाशिमची तुलना करा",
+  gu: "દસ ક્વિન્ટલ ડુંગળી માટે અકોલા અને વાશિમની સરખામણી કરો",
 };
 
 const liveSamples: Record<Language, string> = {
   en: "Compare onion, ten quintals, Akola and Amravati",
   hi: "दस क्विंटल प्याज़ के लिए अकोला और अमरावती की तुलना करें",
   mr: "दहा क्विंटल कांद्यासाठी अकोला आणि अमरावतीची तुलना करा",
+  gu: "દસ ક્વિન્ટલ ડુંગળી માટે અકોલા અને અમરાવતીની સરખામણી કરો",
 };
 
-const locales: Record<Language, string> = { en: "en-IN", hi: "hi-IN", mr: "mr-IN" };
+const locales: Record<Language, SpeechLanguage> = { en: "en-IN", hi: "hi-IN", mr: "mr-IN", gu: "gu-IN" };
 const MAX_QUINTALS = 1000;
 type ClarificationFieldName = "crop_id" | "quantity" | "quantity_unit" | "mandi_a_id" | "mandi_b_id";
 
@@ -116,7 +125,7 @@ function resolveLiveMandi(value: string, liveCatalog: LiveCatalogResponse | null
 }
 
 function resolveLiveCrop(value: string, data: DemoData | null, liveCatalog: LiveCatalogResponse | null): string {
-  const trimmed = value.trim();
+  const trimmed = resolveCropEnglishName(value);
   if (!trimmed) return "";
   const demoMatch = data?.crops.find(
     (c) => c.id.toLowerCase() === trimmed.toLowerCase() || c.labels.en.toLowerCase() === trimmed.toLowerCase(),
@@ -143,7 +152,7 @@ function buildLiveSubmitDraft(draft: DraftRequest, data: DemoData | null, liveCa
 }
 
 function App() {
-  const [language, setLanguage] = useState<Language>("en");
+  const [language, setLanguage] = useState<Language>(() => uiLanguageForSpeech[initialSpeechLanguage()] ?? "en");
   const [dataMode, setDataMode] = useState<DataMode>("demo");
   const [speechSelection, setSpeechSelection] = useState<"auto" | SpeechLanguage>("auto");
   const [detectedSpeechLanguage, setDetectedSpeechLanguage] = useState<SpeechLanguage>(initialSpeechLanguage);
@@ -168,6 +177,7 @@ function App() {
   const [validationAttempted, setValidationAttempted] = useState(false);
   const copy = t(language);
   const activeSpeechLanguage = speechSelection === "auto" ? detectedSpeechLanguage : speechSelection;
+  const ttsSpeechLanguage = (uiLanguageForSpeech[activeSpeechLanguage] ? activeSpeechLanguage : locales[language]) as SpeechLanguage;
 
   useEffect(() => {
     document.documentElement.lang = locales[language];
@@ -270,14 +280,19 @@ function App() {
   }, [recognition.error, speechSelection]);
 
   const voiceGroups = useMemo(() => {
+    const preferredBase = ttsSpeechLanguage.split("-")[0].toLowerCase();
     const groups = new Map<string, IndianVoice[]>();
     for (const voice of voices) {
       const current = groups.get(voice.language_name) ?? [];
       current.push(voice);
       groups.set(voice.language_name, current);
     }
-    return Array.from(groups.entries());
-  }, [voices]);
+    return Array.from(groups.entries()).sort(([, aVoices], [, bVoices]) => {
+      const aPreferred = aVoices.some((voice) => voice.language.toLowerCase() === preferredBase) ? 0 : 1;
+      const bPreferred = bVoices.some((voice) => voice.language.toLowerCase() === preferredBase) ? 0 : 1;
+      return aPreferred - bPreferred;
+    });
+  }, [ttsSpeechLanguage, voices]);
 
   const hasLiveCatalog = Boolean(
     liveCatalog &&
@@ -313,9 +328,6 @@ function App() {
     });
   }, [data, draft.crop_id, hasLiveCatalog, liveCatalog, liveStateFilter]);
 
-  const crop = data?.crops.find((item) => item.id === draft.crop_id);
-  const mandiA = data?.mandis.find((item) => item.id === draft.mandi_a_id);
-  const mandiB = data?.mandis.find((item) => item.id === draft.mandi_b_id);
   const liveResolvedA = isLiveAllIndia ? resolveLiveMandi(draft.mandi_a_id, liveCatalog) : null;
   const liveResolvedB = isLiveAllIndia ? resolveLiveMandi(draft.mandi_b_id, liveCatalog) : null;
   const mandisEqual = isLiveAllIndia
@@ -339,13 +351,10 @@ function App() {
       !mandisEqual,
   );
 
-  const confirmationText = useMemo(() => {
-    const cropText = crop?.labels[language] ?? draft.crop_id.trim();
-    const mandiAText = mandiA?.labels[language] ?? draft.mandi_a_id.trim();
-    const mandiBText = mandiB?.labels[language] ?? draft.mandi_b_id.trim();
-    if (!cropText || !mandiAText || !mandiBText) return "";
-    return `${copy.confirmPrefix} ${cropText}, ${draft.quantity} ${draft.quantity_unit === "quintal" ? copy.quintal : copy.kg}, ${mandiAText} — ${mandiBText}.`;
-  }, [copy, crop, draft.crop_id, draft.mandi_a_id, draft.mandi_b_id, draft.quantity, draft.quantity_unit, language, mandiA, mandiB]);
+  const confirmationText = useMemo(
+    () => buildConfirmationText(draft, data, language, copy),
+    [copy, data, draft, language],
+  );
 
   const spokenResult = useMemo(
     () => (result ? buildSpokenResult(result, data, language, copy) : ""),
@@ -366,15 +375,27 @@ function App() {
     recognition.stop();
     synthesis.stop();
     setSpeechSelection(value);
-    if (value === "auto") {
-      const initial = initialSpeechLanguage();
-      setDetectedSpeechLanguage(initial);
-      setLanguage(uiLanguageForSpeech[initial] ?? "en");
-      return;
+    const nextDetected = value === "auto" ? initialSpeechLanguage() : value;
+    setDetectedSpeechLanguage(nextDetected);
+
+    const mappedUi = uiLanguageForSpeech[nextDetected];
+    const nextUiLanguage: Language = value === "auto" ? (mappedUi ?? "en") : (mappedUi ?? language);
+    setLanguage(nextUiLanguage);
+
+    const nextTtsLanguage = (uiLanguageForSpeech[nextDetected] ? nextDetected : locales[nextUiLanguage]) as SpeechLanguage;
+    const nextBase = nextTtsLanguage.split("-")[0].toLowerCase();
+    const chosenVoice = voices.find((item) => item.id === selectedVoiceId);
+    const nextVoiceId = chosenVoice && chosenVoice.language.toLowerCase() !== nextBase ? "" : selectedVoiceId;
+    if (nextVoiceId !== selectedVoiceId) setSelectedVoiceId(nextVoiceId);
+
+    const nextCopy = t(nextUiLanguage);
+    if (step === "confirm") {
+      const nextConfirmation = buildConfirmationText(draft, data, nextUiLanguage, nextCopy);
+      if (nextConfirmation) synthesis.speak(nextConfirmation, nextTtsLanguage, nextVoiceId);
+    } else if (step === "result" && result) {
+      const nextSpoken = buildSpokenResult(result, data, nextUiLanguage, nextCopy);
+      if (nextSpoken) synthesis.speak(nextSpoken, nextTtsLanguage, nextVoiceId);
     }
-    setDetectedSpeechLanguage(value);
-    const mappedUi = uiLanguageForSpeech[value];
-    if (mappedUi) setLanguage(mappedUi);
   }
 
   function changeDataMode(nextMode: DataMode) {
@@ -480,7 +501,7 @@ function App() {
     }
     setMessage("");
     setStep("confirm");
-    synthesis.speak(confirmationText, activeSpeechLanguage);
+    synthesis.speak(confirmationText, ttsSpeechLanguage);
   }
 
   async function submitComparison(overrideMode?: DataMode) {
@@ -500,7 +521,7 @@ function App() {
       setResult(response);
       setStep("result");
       const nextSpokenResult = buildSpokenResult(response, data, language, copy);
-      if (nextSpokenResult) synthesis.speak(nextSpokenResult, activeSpeechLanguage);
+      if (nextSpokenResult) synthesis.speak(nextSpokenResult, ttsSpeechLanguage);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (session !== requestSession.current) return;
@@ -688,7 +709,7 @@ function App() {
                     >
                       <option value="">{copy.allIndia} ({liveCatalog.states.length})</option>
                       {liveCatalog.states.map((stateName) => (
-                        <option key={stateName} value={stateName}>{stateName}</option>
+                        <option key={stateName} value={stateName}>{localizeStateName(stateName, language)}</option>
                       ))}
                     </select>
                   </label>
@@ -800,7 +821,7 @@ function App() {
                       onChange={(event) => updateDraft("crop_id", event.target.value)}
                     >
                       <option value="">—</option>
-                      {data.crops.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+                      {data.crops.map((item) => <option key={item.id} value={item.id}>{getLocalizedLabel(item.labels, language)}</option>)}
                     </select>
                   </label>
                   <label htmlFor="quantity">
@@ -847,7 +868,7 @@ function App() {
                       onChange={(event) => updateDraft("mandi_a_id", event.target.value)}
                     >
                       <option value="">—</option>
-                      {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+                      {data.mandis.map((item) => <option key={item.id} value={item.id}>{getLocalizedLabel(item.labels, language)}</option>)}
                     </select>
                   </label>
                   <label htmlFor="mandi_b_id">
@@ -862,7 +883,7 @@ function App() {
                       onChange={(event) => updateDraft("mandi_b_id", event.target.value)}
                     >
                       <option value="">—</option>
-                      {data.mandis.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+                      {data.mandis.map((item) => <option key={item.id} value={item.id}>{getLocalizedLabel(item.labels, language)}</option>)}
                     </select>
                   </label>
                 </div>
@@ -976,7 +997,7 @@ function App() {
             data={data}
             language={language}
             spokenResult={spokenResult}
-            onSpeak={() => synthesis.speak(spokenResult, activeSpeechLanguage)}
+            onSpeak={() => synthesis.speak(spokenResult, ttsSpeechLanguage)}
             onStop={synthesis.stop}
             isSpeaking={synthesis.isSpeaking}
             onRestart={restart}
@@ -987,11 +1008,24 @@ function App() {
       <footer>
         <p>{copy.privacy}</p>
         <p>
-          Dataset {result?.dataset_version ?? data?.dataset_version ?? "—"} · {result?.prepared_at ?? data?.prepared_at ?? "—"}
+          {copy.datasetLabel} {result?.dataset_version ?? data?.dataset_version ?? "—"} · {result?.prepared_at ?? data?.prepared_at ?? "—"}
         </p>
       </footer>
     </div>
   );
+}
+
+function buildConfirmationText(
+  draft: DraftRequest,
+  data: DemoData | null,
+  language: Language,
+  copy: ReturnType<typeof t>,
+): string {
+  const cropText = localizeCropName(draft.crop_id, language, data?.crops);
+  const mandiAText = localizeMandiDisplay(draft.mandi_a_id, draft.mandi_a_id.trim(), language, data?.mandis);
+  const mandiBText = localizeMandiDisplay(draft.mandi_b_id, draft.mandi_b_id.trim(), language, data?.mandis);
+  if (!cropText || !mandiAText || !mandiBText) return "";
+  return `${copy.confirmPrefix} ${cropText}, ${draft.quantity} ${draft.quantity_unit === "quintal" ? copy.quintal : copy.kg}, ${mandiAText} — ${mandiBText}.`;
 }
 
 function ResultView({
@@ -1015,11 +1049,8 @@ function ResultView({
 }) {
   const copy = t(language);
   const isOfficial = result.data_status === "official_daily";
-  const winner = data.mandis.find((item) => item.id === result.recommended_mandi_id);
-  const winnerName =
-    winner?.labels[language] ??
-    result.results.find((item) => item.mandi_id === result.recommended_mandi_id)?.mandi_name ??
-    "";
+  const rawWinnerName = result.results.find((item) => item.mandi_id === result.recommended_mandi_id)?.mandi_name ?? "";
+  const winnerName = localizeMandiDisplay(result.recommended_mandi_id, rawWinnerName, language, data.mandis);
 
   return (
     <section className="result-panel" aria-live="polite">
@@ -1035,13 +1066,13 @@ function ResultView({
       </div>
 
       <div className="result-context">
-        <strong>{result.crop.labels[language]}</strong>
+        <strong>{localizeCropName(result.crop.id, language, data.crops, result.crop.labels)}</strong>
         <span>{result.quantity.entered_value} {result.quantity.entered_unit === "quintal" ? copy.quintal : copy.kg}</span>
       </div>
 
       <div className="market-grid">
         {result.results.map((market) => {
-          const localizedMandi = data.mandis.find((item) => item.id === market.mandi_id)?.labels[language] ?? market.mandi_name;
+          const localizedMandi = localizeMandiDisplay(market.mandi_id, market.mandi_name, language, data.mandis);
           const recommended = market.mandi_id === result.recommended_mandi_id;
           return (
             <article className={`market-card ${recommended ? "recommended" : ""}`} key={market.mandi_id}>
@@ -1056,7 +1087,7 @@ function ResultView({
               </div>
               <dl>
                 <div><dt>{isOfficial ? copy.livePrice : copy.price}</dt><dd>{formatMoney(market.price_per_quintal_inr, language)}</dd></div>
-                {market.variety && <div><dt>Variety</dt><dd>{market.variety}</dd></div>}
+                {market.variety && <div><dt>{copy.variety}</dt><dd>{market.variety}</dd></div>}
                 <div><dt>{copy.gross}</dt><dd>{formatMoney(market.gross_proceeds_inr, language)}</dd></div>
                 <div>
                   <dt>{copy.transport}</dt>
@@ -1091,20 +1122,19 @@ function ResultView({
   );
 }
 
+function formatMandiForSpeech(mandiId: string | null | undefined, fallbackName: string, language: Language, data: DemoData): string {
+  return localizeMandiDisplay(mandiId, fallbackName, language, data.mandis).replace(/\s*\(([^)]+)\)/g, ", $1");
+}
+
 function buildSpokenResult(result: CompareResponse, data: DemoData | null, language: Language, copy: ReturnType<typeof t>) {
   if (!data) return "";
   const first = result.results[0];
   const second = result.results[1];
-  const firstName = data.mandis.find((item) => item.id === first.mandi_id)?.labels[language] ?? first.mandi_name;
-  const secondName = data.mandis.find((item) => item.id === second.mandi_id)?.labels[language] ?? second.mandi_name;
-  const selectedCrop =
-    data.crops.find((item) => item.id === result.crop.id)?.labels[language] ??
-    result.crop.labels[language] ??
-    result.crop.labels.en;
-  const winner =
-    data.mandis.find((item) => item.id === result.recommended_mandi_id)?.labels[language] ??
-    result.results.find((item) => item.mandi_id === result.recommended_mandi_id)?.mandi_name ??
-    "";
+  const firstName = formatMandiForSpeech(first.mandi_id, first.mandi_name, language, data);
+  const secondName = formatMandiForSpeech(second.mandi_id, second.mandi_name, language, data);
+  const selectedCrop = localizeCropName(result.crop.id, language, data.crops, result.crop.labels);
+  const rawWinner = result.results.find((item) => item.mandi_id === result.recommended_mandi_id)?.mandi_name ?? "";
+  const winner = formatMandiForSpeech(result.recommended_mandi_id, rawWinner, language, data);
   const statusNotice = result.data_status === "official_daily" ? copy.liveBadge : copy.demoBadge;
 
   if (result.outcome === "tie") return `${selectedCrop}. ${copy.tie}. ${copy.reminder} ${statusNotice}.`;
@@ -1212,7 +1242,7 @@ function ClarificationField({
         <span>{copy.crop}</span>
         <select id="clarify_crop_id" value={draft.crop_id} onChange={(event) => onChange("crop_id", event.target.value)}>
           <option value="">—</option>
-          {data.crops.map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+          {data.crops.map((item) => <option key={item.id} value={item.id}>{getLocalizedLabel(item.labels, language)}</option>)}
         </select>
       </label>
     );
@@ -1278,7 +1308,7 @@ function ClarificationField({
       <span>{mandiField === "mandi_a_id" ? copy.firstMandi : copy.secondMandi}</span>
       <select id={`clarify_${mandiField}`} value={draft[mandiField]} onChange={(event) => onChange(mandiField, event.target.value)}>
         <option value="">—</option>
-        {data.mandis.filter((item) => item.id !== excluded).map((item) => <option key={item.id} value={item.id}>{item.labels[language]}</option>)}
+        {data.mandis.filter((item) => item.id !== excluded).map((item) => <option key={item.id} value={item.id}>{getLocalizedLabel(item.labels, language)}</option>)}
       </select>
     </label>
   );

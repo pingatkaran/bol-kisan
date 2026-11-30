@@ -163,5 +163,32 @@ describe("sample phrase parser", () => {
     const hindi = parseTranscript("दस क्विंटल गेहूं गोंडल और इंदौर", data, liveCatalog);
     expect(hindi.crop_id).toBe("Wheat");
     expect(hindi.quantity).toBe("10");
+
+    const gujaratiDemo = parseTranscript("દસ ક્વિન્ટલ ડુંગળી માટે અકોલા અને વાશિમની સરખામણી કરો", {
+      ...data,
+      crops: [
+        { id: "onion", labels: { en: "Onion", hi: "प्याज़", mr: "कांदा", gu: "ડુંગળી" }, aliases: ["onion", "ડુંગળી"], markets: {} },
+      ],
+      mandis: [
+        { id: "akola", labels: { en: "Akola", hi: "अकोला", mr: "अकोला", gu: "અકોલા" }, aliases: ["akola", "અકોલા"] },
+        { id: "washim", labels: { en: "Washim", hi: "वाशिम", mr: "वाशिम", gu: "વાશિમ" }, aliases: ["washim", "વાશિમ"] },
+      ],
+    } as DemoData);
+    expect(gujaratiDemo).toMatchObject({
+      crop_id: "onion",
+      quantity: "10",
+      quantity_unit: "quintal",
+      quantity_unit_confirmed: true,
+      mandi_a_id: "akola",
+      mandi_b_id: "washim",
+    });
+
+    const gujaratiLive = parseTranscript("૧૫ કિલો ઘઉં ગોંડલ અને ઇન્દોર", data, liveCatalog);
+    expect(gujaratiLive).toMatchObject({
+      crop_id: "Wheat",
+      quantity: "15",
+      quantity_unit: "kg",
+      quantity_unit_confirmed: true,
+    });
   });
 });
