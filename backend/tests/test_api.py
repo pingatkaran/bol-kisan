@@ -12,7 +12,7 @@ from app.main import app
 from app.schemas.comparison import CompareRequest, TTSRequest
 from app.services.comparison import compare_live_mandis
 from app.services.market_data import clear_market_cache, fetch_official_mandi_prices, normalize_records
-from app.services.snapshot_sync import sync_maharashtra_snapshot
+from app.services.snapshot_sync import sync_maharashtra_snapshot, sync_official_snapshot
 from app.services.tts import build_cartesia_payload, clear_tts_caches, list_indian_voices, synthesize_with_cartesia
 
 
@@ -1025,3 +1025,101 @@ def test_all_india_live_catalog_and_cross_state_comparison(tmp_path: Path) -> No
     finally:
         app.dependency_overrides.clear()
         clear_market_cache()
+
+
+def test_stale_snapshot_uses_short_cache_ttl_and_sync_compacts_older_duplicate_days(tmp_path: Path) -> None:
+    clear_market_cache()
+    today_date = date.today()
+    yesterday_str = (today_date - timedelta(days=1)).strftime("%d/%m/%Y")
+    today_str = today_date.strftime("%d/%m/%Y")
+    stale_str = (today_date - timedelta(days=5)).isoformat()
+
+    snap_file = tmp_path / "snap.json"
+    snap_file.write_text(
+        json.dumps(
+            {
+                "synced_at": "2026-11-29T10:00:00+00:00",
+                "records": [
+                    {
+                        "state": "Gujarat",
+                        "district": "Rajkot",
+                        "market": "Gondal APMC",
+                        "commodity": "Wheat",
+                        "variety": "Lokwan",
+                        "grade": "FAQ",
+                        "arrival_date": stale_str,
+                        "min_price_per_quintal_inr": 2500,
+                        "max_price_per_quintal_inr": 2800,
+                        "modal_price_per_quintal_inr": 2650,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    from app.services.market_data import _load_snapshot_bundle, _snapshot_cache
+
+    settings = Settings(official_snapshot_path=str(snap_file), market_data_ttl_seconds=900)
+    stale_records, _ = asyncio.run(_load_snapshot_bundle(settings=settings))
+    assert len(stale_records) == 1
+    expires_at = next(iter(_snapshot_cache.values()))[0]
+    from time import monotonic
+    assert expires_at - monotonic() <= 65.0
+
+    # Compaction drops redundant older arrival when a newer day exists for same slot.
+    def sync_handler(request: httpx.Request) -> httpx.Response:
+        if "35985678" in str(request.url):
+            if request.url.params.get("filters[Arrival_Date]") == yesterday_str:
+                return httpx.Response(
+                    200,
+                    json={
+                        "records": [
+                            {
+                                "State": "Gujarat",
+                                "District": "Rajkot",
+                                "Market": "Gondal APMC",
+                                "Commodity": "Wheat",
+                                "Variety": "Lokwan",
+                                "Grade": "FAQ",
+                                "Arrival_Date": yesterday_str,
+                                "Min_Price": "2500",
+                                "Max_Price": "2750",
+                                "Modal_Price": "2625",
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"records": []})
+        return httpx.Response(
+            200,
+            json={
+                "records": [
+                    {
+                        "state": "Gujarat",
+                        "district": "Rajkot",
+                        "market": "Gondal APMC",
+                        "commodity": "Wheat",
+                        "variety": "Lokwan",
+                        "grade": "FAQ",
+                        "arrival_date": today_str,
+                        "min_price": "2600",
+                        "max_price": "2900",
+                        "modal_price": "2750",
+                    }
+                ]
+            },
+        )
+
+    compacted = asyncio.run(
+        sync_official_snapshot(
+            settings=Settings(data_gov_in_api_key="test-key"),
+            output_path=snap_file,
+            lookback_days=2,
+            window_days=2,
+            transport=httpx.MockTransport(sync_handler),
+        )
+    )
+    assert compacted["record_count"] == 1
+    assert compacted["records"][0]["modal_price_per_quintal_inr"] == 2750
+    clear_market_cache()

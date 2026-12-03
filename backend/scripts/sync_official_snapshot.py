@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import httpx
+
 ROOT_BACKEND = Path(__file__).resolve().parents[1]
 if str(ROOT_BACKEND) not in sys.path:
     sys.path.insert(0, str(ROOT_BACKEND))
@@ -38,7 +40,7 @@ def main() -> int:
         default="",
         help="Optional gs://bucket/object path to upload via gcloud storage cp.",
     )
-    parser.add_argument("--lookback-days", type=int, default=2, help="Recent days to backfill from historical API.")
+    parser.add_argument("--lookback-days", type=int, default=3, help="Recent days to backfill from historical API.")
     parser.add_argument("--window-days", type=int, default=ROLLING_WINDOW_DAYS, help="Rolling window days to keep.")
     args = parser.parse_args()
 
@@ -56,8 +58,28 @@ def main() -> int:
     print(f"Synced {payload['record_count']} records ({payload['state']}) -> {args.output} (synced_at={payload['synced_at']})")
 
     if args.upload_gcs:
-        subprocess.run(["gcloud", "storage", "cp", str(args.output), args.upload_gcs], check=True)
-        print(f"Uploaded snapshot to {args.upload_gcs}")
+        gcs_uri = args.upload_gcs.strip()
+        if gcs_uri.startswith("gs://") and "/" in gcs_uri[5:]:
+            bucket, obj_name = gcs_uri[5:].split("/", 1)
+            token = os.environ.get("GCS_ACCESS_TOKEN", "").strip()
+            if not token:
+                try:
+                    token = subprocess.check_output(["gcloud", "auth", "print-access-token"], text=True).strip()
+                except (OSError, subprocess.CalledProcessError):
+                    token = ""
+            if token:
+                upload_resp = httpx.post(
+                    f"https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o",
+                    params={"uploadType": "media", "name": obj_name},
+                    content=args.output.read_bytes(),
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                    timeout=120.0,
+                )
+                upload_resp.raise_for_status()
+                print(f"Uploaded snapshot to {gcs_uri} ({upload_resp.json().get('size')} bytes)")
+                return 0
+        subprocess.run(["gcloud", "storage", "cp", str(args.output), gcs_uri], check=True)
+        print(f"Uploaded snapshot to {gcs_uri}")
     return 0
 
 

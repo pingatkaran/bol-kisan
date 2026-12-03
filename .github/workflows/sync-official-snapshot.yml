@@ -1,0 +1,41 @@
+name: Sync Official AGMARKNET Snapshot
+
+on:
+  schedule:
+    - cron: "0 3,9,15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  sync-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_SNAPSHOT_SA }}
+          token_format: access_token
+
+      - name: Sync All-India AGMARKNET snapshot and upload to GCS
+        env:
+          DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
+          GCS_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          python backend/scripts/sync_official_snapshot.py \
+            --upload-gcs gs://bol-kisan-in-261129-mandi-snapshots/official_snapshot.json

@@ -296,7 +296,11 @@ async def _load_snapshot_bundle(
 
         all_records = normalize_records(raw_records)
         if use_cache and all_records:
-            _snapshot_cache[cache_key] = (monotonic() + settings.market_data_ttl_seconds, all_records, synced_at)
+            today_ist = datetime.now(IST_ZONE).date()
+            latest = max((item.arrival_date for item in all_records), default=None)
+            is_fresh = latest is not None and (today_ist - latest).days <= FRESHNESS_MAX_DAYS
+            ttl = settings.market_data_ttl_seconds if is_fresh else min(60, settings.market_data_ttl_seconds)
+            _snapshot_cache[cache_key] = (monotonic() + ttl, all_records, synced_at)
         return all_records, synced_at
 
 
@@ -431,8 +435,12 @@ async def fetch_official_mandi_prices(
                     raise HTTPException(status_code=503, detail="Official mandi data is not configured")
 
                 if use_cache:
+                    today_ist = datetime.now(IST_ZONE).date()
+                    latest_rec = max((item.arrival_date for item in records), default=None)
+                    is_fresh_set = latest_rec is not None and (today_ist - latest_rec).days <= FRESHNESS_MAX_DAYS
+                    ttl = settings.market_data_ttl_seconds if is_fresh_set else min(60, settings.market_data_ttl_seconds)
                     _market_cache[cache_key] = (
-                        monotonic() + settings.market_data_ttl_seconds,
+                        monotonic() + ttl,
                         records,
                         served_from_snapshot,
                     )

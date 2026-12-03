@@ -14,6 +14,7 @@ from app.services.market_data import (
     DATA_GOV_BASE_URL,
     IST_ZONE,
     PAGE_SIZE,
+    market_key,
     merge_official_records,
     normalize_records,
 )
@@ -25,9 +26,9 @@ REQUEST_HEADERS = {
     "Accept": "application/json",
 }
 DEFAULT_CROPS = ("Onion", "Cotton", "Tomato")
-ROLLING_WINDOW_DAYS = 5
+ROLLING_WINDOW_DAYS = 2
 MAX_CONCURRENT_PAGES = 4
-ALL_INDIA_MAX_PAGES = 25
+ALL_INDIA_MAX_PAGES = 50
 
 
 async def _fetch_page(
@@ -96,7 +97,7 @@ async def sync_official_snapshot(
     settings: Settings,
     output_path: Path,
     state: str | None = None,
-    lookback_days: int = 2,
+    lookback_days: int = 3,
     window_days: int = ROLLING_WINDOW_DAYS,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
@@ -155,13 +156,24 @@ async def sync_official_snapshot(
         cutoff_days=window_days,
         reference_date=today_ist,
     )
+    by_slot: dict[tuple[str, str, str, str], OfficialMandiPrice] = {}
+    for item in merged:
+        slot = (
+            item.state.casefold(),
+            market_key(item.market),
+            item.commodity.casefold(),
+            item.variety.casefold(),
+        )
+        if slot not in by_slot or item.arrival_date > by_slot[slot].arrival_date:
+            by_slot[slot] = item
+    compact = sorted(by_slot.values(), key=lambda x: x.arrival_date, reverse=True)
     output_payload = {
         "source_name": "AGMARKNET daily snapshot (Open Government Data Platform India)",
         "synced_at": datetime.now(timezone.utc).isoformat(),
         "state": state or "All India",
         "window_days": window_days,
-        "record_count": len(merged),
-        "records": [item.model_dump(mode="json") for item in merged],
+        "record_count": len(compact),
+        "records": [item.model_dump(mode="json") for item in compact],
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(output_payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
