@@ -42,6 +42,7 @@ def main() -> int:
     )
     parser.add_argument("--lookback-days", type=int, default=3, help="Recent days to backfill from historical API.")
     parser.add_argument("--window-days", type=int, default=ROLLING_WINDOW_DAYS, help="Rolling window days to keep.")
+    parser.add_argument("--require-live", action="store_true", help="Fail instead of keeping cached records if upstream fetch returns 0 rows.")
     args = parser.parse_args()
 
     api_key = args.api_key.strip() or os.environ.get("DATA_GOV_IN_API_KEY", "").strip()
@@ -53,6 +54,7 @@ def main() -> int:
             state=args.state.strip() or None,
             lookback_days=args.lookback_days,
             window_days=args.window_days,
+            require_live=args.require_live,
         )
     )
     print(f"Synced {payload['record_count']} records ({payload['state']}) -> {args.output} (synced_at={payload['synced_at']})")

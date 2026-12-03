@@ -99,6 +99,7 @@ async def sync_official_snapshot(
     state: str | None = None,
     lookback_days: int = 3,
     window_days: int = ROLLING_WINDOW_DAYS,
+    require_live: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
     """Fetch All-India (or optional state-filtered) daily + recent AGMARKNET records."""
@@ -149,6 +150,9 @@ async def sync_official_snapshot(
                     base_params=hist_params,
                 )
             )
+
+    if require_live and not fetched:
+        raise RuntimeError("No records fetched from data.gov.in; refusing to upload existing snapshot")
 
     merged = merge_official_records(
         fetched,
